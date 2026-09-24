@@ -23,8 +23,12 @@ namespace OpenAkeneo.RestApiClient
 
             // One token cache per connection: the typed client below is transient (so
             // IHttpClientFactory can rotate handlers), but every instance shares this cache,
-            // ensuring a single OAuth token is fetched and reused across resolutions.
-            services.AddSingleton<AkeneoTokenCache>();
+            // ensuring a single OAuth token is fetched and reused across resolutions. The same
+            // instance backs the "default" AkeneoClient connection, so the flat AkeneoContext
+            // door and the resource-oriented AkeneoClient door share one token too.
+            var tokenCache = new AkeneoTokenCache();
+            services.AddSingleton(tokenCache);
+            services.AddAkeneoClientCore(AkeneoClientFactory.DefaultConnectionName, settings, tokenCache);
 
             services.AddHttpClient<AkeneoRestApiService>((sp, client) => { })
                     .Services

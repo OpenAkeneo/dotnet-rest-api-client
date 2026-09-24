@@ -1,90 +1,72 @@
-# Association Types — OpenAkeneo.RestApiClient
+# AssociationTypes — OpenAkeneo.RestApiClient
 
-Methods on `AkeneoContext` for the Association Types domain. All methods are async and
-accept an optional trailing `CancellationToken ct`. All throw `AkeneoApiException` on
-non-success responses. Generated from the compiled v0.9.2 surface — do not edit by hand.
+The `client.AssociationTypes` resource: reach entities through handles/indexers and call the verbs on them.
+All async methods accept an optional trailing `CancellationToken ct` and throw
+`AkeneoApiException` on non-success responses. Generated from the compiled v0.10.0 surface — do not edit by hand.
 
-## `StreamAssociationTypesAsync`
+## `AssociationTypesResource`
 
-```csharp
-IAsyncEnumerable<AssociationType> StreamAssociationTypesAsync(bool withCount = false, CancellationToken ct = default)
-```
+Association types.
 
-Streams all association types, following HAL pagination automatically.
+- `AssociationTypeHandle this[string code]` — A handle on one association type by its code.
 
-- `withCount` — When `true`, the response includes the total item count.
-
-## `GetAssociationTypeListFullAsync`
+### `ListAsync`
 
 ```csharp
-Task<List<AssociationType>> GetAssociationTypeListFullAsync(bool withCount = false, CancellationToken ct = default)
+Task<Page<AssociationType>> ListAsync(ListQuery? query = null, CancellationToken ct = default)
 ```
 
-Returns all association types as a materialised list.
+Returns one page of association types; continue with `GetNextAsync`.
 
-- `withCount` — Include total count in API response.
-
-Returns: A list of all `AssociationType` objects.
-
-## `GetAssociationTypeListAsync`
+### `StreamAsync`
 
 ```csharp
-Task<AssociationTypeList> GetAssociationTypeListAsync(Dictionary<string, string> queryParameters, CancellationToken ct = default)
+IAsyncEnumerable<AssociationType> StreamAsync(ListQuery? query = null, CancellationToken ct = default)
 ```
 
-Returns an association type page using an arbitrary set of pre-built query parameters.
+Streams all association types lazily across all pages.
 
-- `queryParameters` — Raw query-string key/value pairs sent to the Akeneo API.
-
-Returns: A paginated `AssociationTypeList` with HAL navigation links.
-
-## `GetAssociationTypeListAsync`
+### `UpsertAsync`
 
 ```csharp
-Task<AssociationTypeList> GetAssociationTypeListAsync(int page = 1, int limit = 100, bool withCount = false, CancellationToken ct = default)
+Task<AssociationType> UpsertAsync(AssociationType associationType, CancellationToken ct = default)
 ```
 
-Returns a single page of association types.
+Creates or updates one association type (PATCH-merge), then returns the refreshed entity.
 
-- `page` — 1-based page number.
-- `limit` — Items per page (1–100).
-- `withCount` — Include total count in API response.
-
-Returns: A paginated `AssociationTypeList` with HAL navigation links.
-
-## `GetAssociationTypeAsync`
+### `UpsertManyAsync`
 
 ```csharp
-Task<AssociationType> GetAssociationTypeAsync(string code, CancellationToken ct = default)
+Task<BulkResult> UpsertManyAsync(IEnumerable<AssociationType> associationTypes, CancellationToken ct = default)
 ```
 
-Returns a single association type by its code.
+Creates or updates many association types in one HTTP call per 100 items.
 
-- `code` — The association type code.
-
-Returns: The matching `AssociationType`.
-
-## `CreateOrUpdateAssociationTypeAsync`
+### `CreateAsync`
 
 ```csharp
-Task<AssociationType> CreateOrUpdateAssociationTypeAsync(AssociationType associationType, CancellationToken ct = default)
+Task<AssociationType> CreateAsync(AssociationType associationType, CancellationToken ct = default)
 ```
 
-Creates or updates an association type via HTTP PATCH then returns the refreshed entity.
+Creates a new association type via POST (fails with 422 if it already exists).
 
-- `associationType` — The association type to create or update. `Code` must be set.
+## `AssociationTypeHandle`
 
-Returns: The updated `AssociationType` as returned by the API.
+One association type by code.
 
-## `CreateAssociationTypeAsync`
+### `GetAsync`
 
 ```csharp
-Task<AssociationType> CreateAssociationTypeAsync(AssociationType associationType, CancellationToken ct = default)
+Task<AssociationType> GetAsync(CancellationToken ct = default)
 ```
 
-Creates a new association type via HTTP POST and returns the created entity.
+Fetches the association type; throws `AkeneoApiException` (incl. 404).
 
-- `associationType` — The association type to create.
+### `GetOrDefaultAsync`
 
-Returns: The created `AssociationType`.
+```csharp
+Task<AssociationType> GetOrDefaultAsync(CancellationToken ct = default)
+```
+
+Fetches the association type, or `null` when it does not exist.
 

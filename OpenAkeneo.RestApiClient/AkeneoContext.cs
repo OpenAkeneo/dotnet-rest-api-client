@@ -67,6 +67,16 @@ namespace OpenAkeneo.RestApiClient
         /// <summary>Exposes the underlying low-level service for advanced token and HTTP operations.</summary>
         public IAkeneoRestApiService Service => _service;
 
+        private AkeneoClient? _facade;
+
+        /// <summary>
+        /// The resource-oriented <see cref="AkeneoClient"/> over the same connection (same token,
+        /// same transport). Migration bridge: code holding this context can adopt the new surface
+        /// call-site by call-site. The flat context surface stays available as a thin delegation
+        /// layer but is frozen — new capabilities land on <see cref="AkeneoClient"/> only.
+        /// </summary>
+        public AkeneoClient Client => _facade ??= new AkeneoClient(_service);
+
         /// <summary>Identifies this connection (mapped from the API credentials id or username).</summary>
         public string ConnectionId => _service.ConnectionId;
         /// <summary>Human-readable name for this connection (mapped from the API credentials name or REST API URL).</summary>
@@ -84,6 +94,36 @@ namespace OpenAkeneo.RestApiClient
         {
             await _service.HttpPatchWithStatusAsync(url, body, ct).ConfigureAwait(false);
             return await fetchAsync().ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// Query dictionary in the flat surface's historical parameter order (page, limit,
+        /// with_count) — delegating methods must keep request URLs byte-identical to 0.9.x.
+        /// </summary>
+        private static Dictionary<string, string> PageQuery(bool withCount, int page = 1, int limit = 100) => new()
+        {
+            ["page"] = page.ToString(),
+            ["limit"] = limit.ToString(),
+            ["with_count"] = withCount ? "true" : "false"
+        };
+
+        /// <summary>Same as <see cref="PageQuery"/> but without <c>with_count</c> (endpoints that do not support it).</summary>
+        private static Dictionary<string, string> PageOnlyQuery(int page = 1, int limit = 100) => new()
+        {
+            ["page"] = page.ToString(),
+            ["limit"] = limit.ToString()
+        };
+
+        /// <summary>Same as <see cref="PageQuery"/> but with the flat surface's search-first order.</summary>
+        private static Dictionary<string, string> SearchPageQuery(string? search, bool withCount, int page = 1, int limit = 100)
+        {
+            var query = new Dictionary<string, string>();
+            if (!string.IsNullOrEmpty(search))
+                query["search"] = search;
+            query["page"] = page.ToString();
+            query["limit"] = limit.ToString();
+            query["with_count"] = withCount ? "true" : "false";
+            return query;
         }
     }
 }

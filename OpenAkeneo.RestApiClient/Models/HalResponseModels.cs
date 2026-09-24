@@ -104,10 +104,18 @@ namespace OpenAkeneo.RestApiClient.Models
     public class HalBaseInheritance
     {
 
-        /// <summary>Pagination navigation links.</summary>
+        /// <summary>Pagination navigation links. Server-computed; never valid on a write payload. Populated on
+        /// deserialization via the private <see cref="LinksWire"/> shadow property below, but never serialized
+        /// back out — regardless of value — so fetch-then-save round trips can't re-send "_links".</summary>
+        [JsonIgnore]
+        public HalLinks? Links { get; set; }
+
+        /// <summary>Wire-only shadow of <see cref="Links"/>: readable (deserializes "_links" into <see cref="Links"/>)
+        /// but never written, because its getter always returns null and <c>WhenWritingNull</c> then omits it.</summary>
         [JsonPropertyName("_links")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-        public HalLinks? Links { get; set; }
+        [JsonInclude]
+        private HalLinks? LinksWire { get => null; set => Links = value; }
 
     }
 
@@ -115,10 +123,20 @@ namespace OpenAkeneo.RestApiClient.Models
     public class HalItemInheritance
     {
 
-        /// <summary>HAL links for this resource item (self, image_download).</summary>
+        /// <summary>HAL links for this resource item (self, image_download). Server-computed; never valid on a
+        /// write payload. Populated on deserialization via the private <see cref="LinksWire"/> shadow property
+        /// below, but never serialized back out — regardless of value. This prevents fetch-then-save round trips
+        /// from re-sending "_links" and getting rejected with a 422 by endpoints whose write schema doesn't
+        /// accept it.</summary>
+        [JsonIgnore]
+        public HalItemLinks? Links { get; set; }
+
+        /// <summary>Wire-only shadow of <see cref="Links"/>: readable (deserializes "_links" into <see cref="Links"/>)
+        /// but never written, because its getter always returns null and <c>WhenWritingNull</c> then omits it.</summary>
         [JsonPropertyName("_links")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-        public HalItemLinks? Links { get; set; }
+        [JsonInclude]
+        private HalItemLinks? LinksWire { get => null; set => Links = value; }
 
     }
 

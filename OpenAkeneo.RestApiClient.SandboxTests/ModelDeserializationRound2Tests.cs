@@ -192,6 +192,49 @@ public class ModelDeserializationRound2Tests
     public void AkeneoDateTimeOffsetConverter_SerializesBack_AsIso8601String()
     {
         // Converter normalises all timestamps to ISO-8601 on write regardless of how they were read.
+        // ReferenceEntityRecord.Created/Updated can no longer be used to observe this: they are
+        // server-managed and now always omitted on write (see ReferenceEntityRecord_CreatedUpdated_
+        // NeverReemittedOnWrite below), so this exercises the same converter via JobExecutionBrief.Started/
+        // Stopped, which remain fully writable.
+        var job = new JobExecutionBrief
+        {
+            Started = DateTimeOffset.FromUnixTimeSeconds(1517929735),
+            Stopped = DateTimeOffset.FromUnixTimeSeconds(1701388800),
+        };
+
+        var json = JsonSerializer.Serialize(job);
+        using var doc = JsonDocument.Parse(json);
+
+        Assert.Equal(JsonValueKind.String, doc.RootElement.GetProperty("started").ValueKind);
+        Assert.Equal(JsonValueKind.String, doc.RootElement.GetProperty("stopped").ValueKind);
+        // Round-trip: parse back and confirm value is preserved
+        Assert.Equal(job.Started, DateTimeOffset.Parse(doc.RootElement.GetProperty("started").GetString()!));
+        Assert.Equal(job.Stopped, DateTimeOffset.Parse(doc.RootElement.GetProperty("stopped").GetString()!));
+    }
+
+    [Fact]
+    public void EpochSecondsConverter_SerializesNull_AsJsonNull()
+    {
+        // JobExecutionBrief.Started/Stopped carry no JsonIgnore condition, so the converter's own
+        // null handling is what's under test here: AkeneoDateTimeOffsetConverter.Write emits an
+        // explicit JSON null rather than omitting the property.
+        var job = new JobExecutionBrief { Started = null, Stopped = null };
+
+        var json = JsonSerializer.Serialize(job);
+        using var doc = JsonDocument.Parse(json);
+
+        Assert.True(doc.RootElement.TryGetProperty("started", out var started));
+        Assert.Equal(JsonValueKind.Null, started.ValueKind);
+        Assert.True(doc.RootElement.TryGetProperty("stopped", out var stopped));
+        Assert.Equal(JsonValueKind.Null, stopped.ValueKind);
+    }
+
+    [Fact]
+    public void ReferenceEntityRecord_CreatedUpdated_NeverReemittedOnWrite()
+    {
+        // "created"/"updated" are server-managed on ReferenceEntityRecord: populated by every GET,
+        // rejected by Akeneo if echoed back on write. Must be omitted regardless of value — not just
+        // when null — unlike the old WhenWritingNull-only behavior this test previously locked in.
         var record = new ReferenceEntityRecord
         {
             Code = "brandC",
@@ -202,22 +245,6 @@ public class ModelDeserializationRound2Tests
         var json = JsonSerializer.Serialize(record);
         using var doc = JsonDocument.Parse(json);
 
-        Assert.Equal(JsonValueKind.String, doc.RootElement.GetProperty("created").ValueKind);
-        Assert.Equal(JsonValueKind.String, doc.RootElement.GetProperty("updated").ValueKind);
-        // Round-trip: parse back and confirm value is preserved
-        Assert.Equal(record.Created, DateTimeOffset.Parse(doc.RootElement.GetProperty("created").GetString()!));
-        Assert.Equal(record.Updated, DateTimeOffset.Parse(doc.RootElement.GetProperty("updated").GetString()!));
-    }
-
-    [Fact]
-    public void EpochSecondsConverter_SerializesNull_AsJsonNull()
-    {
-        var record = new ReferenceEntityRecord { Code = "brandD", Created = null, Updated = null };
-
-        var json = JsonSerializer.Serialize(record);
-        using var doc = JsonDocument.Parse(json);
-
-        // WhenWritingNull means these are omitted entirely
         Assert.False(doc.RootElement.TryGetProperty("created", out _));
         Assert.False(doc.RootElement.TryGetProperty("updated", out _));
     }

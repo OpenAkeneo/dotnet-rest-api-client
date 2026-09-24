@@ -1,6 +1,7 @@
-**Domain notes:**
-- Hierarchy: reference **entity** → **attributes** → attribute **options** → **records**.
-  Nothing in this domain is deletable via the API — plan codes accordingly.
+**Resource notes:**
+- Hierarchy: reference **entity** → **attributes** → attribute **options** → **records**:
+  `client.ReferenceEntities["brand"].Records["nike"]`. Nothing in this domain is deletable via
+  the API — plan codes accordingly.
 - `ReferenceEntityAttribute.Type` literals (instance-confirmed): `text`, `text_area`, `number`,
   `yes_no`, `single_option`, `multiple_options`, `image`, `reference_entity_single_link`,
   `reference_entity_multiple_links`. `ValidationRule` literals (text types): `none`, `email`,
@@ -11,7 +12,7 @@
 - Server-managed on `ReferenceEntityRecord`: `ReferenceEntityCode`, `Created`, `Updated` —
   omit from writes.
 - All listings paginate by `search_after` cursor only.
-- The cross-entity endpoint (`GetAllReferenceEntityRecordListAsync` /
-  `StreamAllReferenceEntityRecordsAsync`) is **search-index backed and eventually consistent**:
-  records created moments ago may take seconds to appear. The per-entity records list is
-  strongly consistent — prefer it for read-after-write.
+- `AllRecords` (records across all entities) is **search-index backed and eventually
+  consistent**: records created moments ago may take seconds to appear. The per-entity
+  `Records` accessor is strongly consistent — prefer it for read-after-write.
+- `MediaFiles.UploadAsync` needs no link target; attach the returned code to a record value.

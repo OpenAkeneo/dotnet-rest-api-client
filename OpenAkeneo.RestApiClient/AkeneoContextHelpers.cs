@@ -8,13 +8,30 @@ namespace OpenAkeneo.RestApiClient
     {
         /// <summary>
         /// Validates that <paramref name="page"/> is at least 1 and <paramref name="limit"/> is between 1 and 100 (inclusive).
+        /// Also rejects a <paramref name="page"/>/<paramref name="limit"/> combination that addresses an item
+        /// beyond Akeneo's 10 000-item page-pagination ceiling, which the API answers with a 422.
         /// </summary>
         internal static void ValidatePagination(int page, int limit)
         {
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(page, nameof(page));
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(limit, nameof(limit));
             ArgumentOutOfRangeException.ThrowIfGreaterThan(limit, 100, nameof(limit));
+
+            // Fail locally, with a message that names the way out, rather than letting the
+            // request go to Akeneo only to come back as an opaque 422. Callers that need to go
+            // past the ceiling should stream (keyset pagination) instead of asking for a page
+            // number: the streaming methods have no such limit.
+            if ((long)page * limit > PageOffsetCeiling)
+                throw new ArgumentOutOfRangeException(nameof(page), page,
+                    $"Akeneo caps page-number pagination at {PageOffsetCeiling:N0} items (page * limit), and "
+                    + $"page {page} with limit {limit} addresses item {(long)page * limit:N0}. "
+                    + "Use a streaming method (search_after keyset pagination) to read beyond that ceiling.");
         }
+
+        /// <summary>
+        /// Akeneo's hard ceiling on page-number pagination: <c>page * limit</c> may not exceed 10 000 items.
+        /// </summary>
+        internal const int PageOffsetCeiling = 10_000;
 
         /// <summary>
         /// Validates that <paramref name="limit"/> is between 1 and 100 (inclusive).
@@ -24,6 +41,35 @@ namespace OpenAkeneo.RestApiClient
         {
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(limit, nameof(limit));
             ArgumentOutOfRangeException.ThrowIfGreaterThan(limit, 100, nameof(limit));
+        }
+
+        /// <summary>
+        /// Validates a caller-supplied raw query dictionary against the page-pagination ceiling.
+        /// The <c>Dictionary&lt;string, string&gt;</c> list overloads pass query parameters straight
+        /// through, so a hand-written <c>page</c> would otherwise reach Akeneo as the same 422 the
+        /// typed overloads already prevent. Only page-number requests are checked: a dictionary
+        /// carrying <c>search_after</c> or <c>pagination_type=search_after</c> is keyset-paginated
+        /// and has no ceiling.
+        /// </summary>
+        internal static void ValidateRawQueryPagination(Dictionary<string, string>? queryParameters)
+        {
+            if (queryParameters == null) return;
+
+            if (queryParameters.ContainsKey("search_after")) return;
+            if (queryParameters.TryGetValue("pagination_type", out var type)
+                && string.Equals(type, "search_after", StringComparison.OrdinalIgnoreCase)) return;
+
+            if (!queryParameters.TryGetValue("page", out var rawPage)
+                || !int.TryParse(rawPage, out var page)) return;
+
+            var limit = queryParameters.TryGetValue("limit", out var rawLimit)
+                && int.TryParse(rawLimit, out var parsedLimit) ? parsedLimit : 100;
+
+            if ((long)page * limit > PageOffsetCeiling)
+                throw new ArgumentOutOfRangeException(nameof(queryParameters), page,
+                    $"Akeneo caps page-number pagination at {PageOffsetCeiling:N0} items (page * limit), and "
+                    + $"page {page} with limit {limit} addresses item {(long)page * limit:N0}. "
+                    + "Use a streaming method (search_after keyset pagination) to read beyond that ceiling.");
         }
 
         /// <summary>

@@ -58,14 +58,26 @@ public class ConverterAndHelperTests
     }
 
     [Fact]
-    public void DateConverter_WriteRoundTrip_PreservesInstantAndOffset()
+    public void Created_IsServerManaged_NeverSerializedRegardlessOfValue()
     {
-        var original = new ProductUuid { Created = new DateTimeOffset(2024, 3, 15, 12, 30, 0, TimeSpan.FromHours(2)) };
+        // "created" is populated by every GET but not accepted on write endpoints. Setting it on a
+        // CLR instance (e.g. after a fetch-then-mutate-then-save round trip) must never re-emit it,
+        // unlike the old WhenWritingNull behavior which only omitted it when null.
+        var withValue = new ProductUuid { Created = new DateTimeOffset(2024, 3, 15, 12, 30, 0, TimeSpan.FromHours(2)) };
+        Assert.DoesNotContain("\"created\"", JsonSerializer.Serialize(withValue));
 
-        var roundTripped = JsonSerializer.Deserialize<ProductUuid>(JsonSerializer.Serialize(original))!;
+        var withoutValue = new ProductUuid();
+        Assert.DoesNotContain("\"created\"", JsonSerializer.Serialize(withoutValue));
+    }
 
-        Assert.Equal(original.Created, roundTripped.Created);
-        Assert.Equal(TimeSpan.FromHours(2), roundTripped.Created!.Value.Offset);
+    [Fact]
+    public void Created_StillDeserializesFromWire_DespiteNeverBeingSerialized()
+    {
+        var product = JsonSerializer.Deserialize<ProductUuid>(
+            """{"created":"2024-03-15T12:30:00+02:00"}""")!;
+
+        Assert.Equal(new DateTimeOffset(2024, 3, 15, 12, 30, 0, TimeSpan.FromHours(2)), product.Created);
+        Assert.Equal(TimeSpan.FromHours(2), product.Created!.Value.Offset);
     }
 
     // -------------------------------------------------------------------------
@@ -245,7 +257,13 @@ public class ConverterAndHelperTests
     [InlineData(1, 0, true)]
     [InlineData(1, 101, true)]
     [InlineData(1, 1, false)]
-    [InlineData(999, 100, false)]
+    // page * limit must also stay within Akeneo's 10 000-item page-pagination ceiling:
+    // beyond it the API returns 422 and directs callers to search_after.
+    [InlineData(100, 100, false)]   // 10 000 exactly - the last legal page-number request
+    [InlineData(101, 100, true)]    // 10 100 - the request behind the original 422 report
+    [InlineData(200, 50, false)]    // the ceiling counts items, not pages
+    [InlineData(201, 50, true)]
+    [InlineData(999, 100, true)]
     public void ValidatePagination_EnforcesBounds(int page, int limit, bool shouldThrow)
     {
         if (shouldThrow)

@@ -1,6 +1,4 @@
 using OpenAkeneo.RestApiClient.Models;
-using System.Text;
-using System.Text.Json;
 
 namespace OpenAkeneo.RestApiClient
 {
@@ -9,73 +7,14 @@ namespace OpenAkeneo.RestApiClient
 
         #region Bulk create-or-update (Akeneo batch PATCH endpoints)
 
-        /// <summary>Akeneo caps batch PATCH calls at 100 items; larger inputs are chunked transparently.</summary>
-        private const int BulkChunkSize = 100;
+        // Implementation lives in the shared BulkOperations plumbing (also used by the
+        // AkeneoClient facade) so both public surfaces run one engine.
 
-        private const string CollectionContentType = "application/vnd.akeneo.collection+json";
+        private Task<List<BulkItemResult>> BulkUpsertNdjsonAsync<T>(string url, IEnumerable<T> items, CancellationToken ct)
+            => BulkOperations.UpsertNdjsonAsync(_service, url, items, ct);
 
-        /// <summary>
-        /// Sends items to a newline-delimited-JSON batch endpoint
-        /// (<c>Content-Type: application/vnd.akeneo.collection+json</c>), chunking by 100 and
-        /// renumbering result lines to absolute positions across chunks.
-        /// </summary>
-        private async Task<List<BulkItemResult>> BulkUpsertNdjsonAsync<T>(string url, IEnumerable<T> items, CancellationToken ct)
-        {
-            var results = new List<BulkItemResult>();
-            var offset = 0;
-
-            foreach (var chunk in items.Chunk(BulkChunkSize))
-            {
-                var body = new StringBuilder();
-                foreach (var item in chunk)
-                    body.AppendLine(JsonSerializer.Serialize(item));
-
-                var response = await _service.HttpPatchAsync(url, body.ToString(), CollectionContentType, ct).ConfigureAwait(false);
-
-                // The response is one JSON object per line, mirroring the request lines.
-                foreach (var line in response.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-                {
-                    var result = AkeneoContextHelpers.DeserializeOrThrow<BulkItemResult>(line, url);
-                    result.Line += offset;
-                    results.Add(result);
-                }
-
-                offset += chunk.Length;
-            }
-
-            return results;
-        }
-
-        /// <summary>
-        /// Sends items to a JSON-array batch endpoint (reference-entity records and assets),
-        /// chunking by 100 and renumbering result lines to absolute positions across chunks.
-        /// </summary>
-        private async Task<List<BulkItemResult>> BulkUpsertJsonArrayAsync<T>(string url, IEnumerable<T> items, CancellationToken ct)
-        {
-            var results = new List<BulkItemResult>();
-            var offset = 0;
-
-            foreach (var chunk in items.Chunk(BulkChunkSize))
-            {
-                var body = JsonSerializer.Serialize(chunk);
-                var response = await _service.HttpPatchAsync(url, body, ct).ConfigureAwait(false);
-
-                var chunkResults = AkeneoContextHelpers.DeserializeOrThrow<List<BulkItemResult>>(response, url);
-                for (var i = 0; i < chunkResults.Count; i++)
-                {
-                    // These endpoints do not return a line number — synthesise an absolute one.
-                    if (chunkResults[i].Line == 0)
-                        chunkResults[i].Line = offset + i + 1;
-                    else
-                        chunkResults[i].Line += offset;
-                }
-                results.AddRange(chunkResults);
-
-                offset += chunk.Length;
-            }
-
-            return results;
-        }
+        private Task<List<BulkItemResult>> BulkUpsertJsonArrayAsync<T>(string url, IEnumerable<T> items, CancellationToken ct)
+            => BulkOperations.UpsertJsonArrayAsync(_service, url, items, ct);
 
         /// <summary>Creates or updates several UUID-keyed products in one call per 100 items.</summary>
         /// <param name="products">The products to upsert.</param>

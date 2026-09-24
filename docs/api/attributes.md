@@ -1,274 +1,218 @@
 # Attributes — OpenAkeneo.RestApiClient
 
-Methods on `AkeneoContext` for the Attributes domain. All methods are async and
-accept an optional trailing `CancellationToken ct`. All throw `AkeneoApiException` on
-non-success responses. Generated from the compiled v0.9.2 surface — do not edit by hand.
+The `client.Attributes` resource: reach entities through handles/indexers and call the verbs on them.
+All async methods accept an optional trailing `CancellationToken ct` and throw
+`AkeneoApiException` on non-success responses. Generated from the compiled v0.10.0 surface — do not edit by hand.
 
-## `StreamAttributesAsync`
+**Resource notes:**
+- Options live under the attribute handle: `client.Attributes["color"].Options["red"]`.
+  Attribute groups share this namespace: `client.Attributes.Groups["marketing"]`.
+- `AkeneoAttribute.Type` literals (instance-confirmed): `pim_catalog_text`, `pim_catalog_textarea`,
+  `pim_catalog_identifier`, `pim_catalog_number`, `pim_catalog_boolean`, `pim_catalog_date`,
+  `pim_catalog_simpleselect`, `pim_catalog_multiselect`, `pim_catalog_price_collection`,
+  `pim_catalog_metric`, `pim_catalog_file`, `pim_catalog_image`, `pim_catalog_asset_collection`,
+  `pim_catalog_table`, `pim_reference_data_simpleselect`, `pim_reference_data_multiselect`.
+- Metric attributes need `MetricFamily` + `DefaultMetricUnit` (e.g. `"Weight"`/`"KILOGRAM"`).
+- Attributes, options and groups are not deletable via the API — plan codes accordingly.
 
-```csharp
-IAsyncEnumerable<AkeneoAttribute> StreamAttributesAsync(string? search = null, bool withCount = false, bool withTableSelectOptions = false, CancellationToken ct = default)
-```
+## `AttributesResource`
 
-Streams all attributes from the Akeneo catalog one at a time, following HAL pagination automatically.
+Product attributes, their options (`this[code].Options`), and attribute groups (`Groups`).
 
-- `search` — Optional JSON-encoded Akeneo search filter.
-- `withCount` — When `true`, the response includes the total item count.
-- `withTableSelectOptions` — When `true`, table attribute select options are included.
+- `AttributeGroupsResource Groups` — Attribute groups — related to attributes, so they share this namespace.
+- `AttributeHandle this[string code]` — A handle on one attribute by its code (options via `this[code].Options`).
 
-## `GetAttributeListFullAsync`
-
-```csharp
-Task<List<AkeneoAttribute>> GetAttributeListFullAsync(string? search = null, bool withCount = false, bool withTableSelectOptions = false, CancellationToken ct = default)
-```
-
-Returns all attributes as a materialised list by exhausting `CancellationToken)`.
-
-- `search` — Optional JSON-encoded search filter.
-- `withCount` — Include total count in API response.
-- `withTableSelectOptions` — Include table attribute select options.
-
-Returns: A list of all `AkeneoAttribute` objects.
-
-## `GetAttributeListAsync`
+### `ListAsync`
 
 ```csharp
-Task<AttributeList> GetAttributeListAsync(Dictionary<string, string> queryParameters, CancellationToken ct = default)
+Task<Page<AkeneoAttribute>> ListAsync(AttributeQuery? query = null, CancellationToken ct = default)
 ```
 
-Returns an attribute page using an arbitrary set of pre-built query parameters.
+Returns one page of attributes; continue with `GetNextAsync`.
 
-- `queryParameters` — Raw query-string key/value pairs sent to the Akeneo API.
-
-Returns: A paginated `AttributeList` with HAL navigation links.
-
-## `GetAttributeListAsync`
+### `StreamAsync`
 
 ```csharp
-Task<AttributeList> GetAttributeListAsync(int page = 1, int limit = 100, string? search = null, bool withCount = false, bool withTableSelectOptions = false, CancellationToken ct = default)
+IAsyncEnumerable<AkeneoAttribute> StreamAsync(AttributeQuery? query = null, CancellationToken ct = default)
 ```
 
-Returns a single page of attributes.
+Streams all matching attributes lazily across all pages.
 
-- `page` — 1-based page number.
-- `limit` — Items per page (1–100).
-- `search` — Optional JSON-encoded search filter.
-- `withCount` — Include total count in API response.
-- `withTableSelectOptions` — Include table attribute select options.
-
-Returns: A paginated `AttributeList` with HAL navigation links.
-
-## `GetAttributeAsync`
+### `UpsertAsync`
 
 ```csharp
-Task<AkeneoAttribute> GetAttributeAsync(string attributeCode, CancellationToken ct = default)
+Task<AkeneoAttribute> UpsertAsync(AkeneoAttribute attribute, CancellationToken ct = default)
 ```
 
-Returns a single attribute by its code.
+Creates or updates one attribute (PATCH-merge), then returns the refreshed entity.
 
-- `attributeCode` — The Akeneo attribute code.
-
-Returns: The matching `AkeneoAttribute`.
-
-## `CreateOrUpdateAttributeAsync`
+### `UpsertManyAsync`
 
 ```csharp
-Task<AkeneoAttribute> CreateOrUpdateAttributeAsync(AkeneoAttribute attribute, CancellationToken ct = default)
+Task<BulkResult> UpsertManyAsync(IEnumerable<AkeneoAttribute> attributes, CancellationToken ct = default)
 ```
 
-Creates or updates an attribute via HTTP PATCH then returns the refreshed entity.
+Creates or updates many attributes in one HTTP call per 100 items.
 
-- `attribute` — The attribute to create or update. `Code` must be set.
-
-Returns: The updated `AkeneoAttribute` as returned by the API.
-
-## `CreateAttributeAsync`
+### `CreateAsync`
 
 ```csharp
-Task<AkeneoAttribute> CreateAttributeAsync(AkeneoAttribute attribute, CancellationToken ct = default)
+Task<AkeneoAttribute> CreateAsync(AkeneoAttribute attribute, CancellationToken ct = default)
 ```
 
-Creates a new attribute via HTTP POST and returns the created entity.
+Creates a new attribute via POST (fails with 422 if it already exists).
 
-- `attribute` — The attribute to create.
+## `AttributeGroupsResource`
 
-Returns: The created `AkeneoAttribute`.
+Attribute groups.
 
-## `StreamAttributeOptionsAsync`
+- `AttributeGroupHandle this[string code]` — A handle on one attribute group by its code.
+
+### `ListAsync`
 
 ```csharp
-IAsyncEnumerable<AttributeOption> StreamAttributeOptionsAsync(string attributeCode, bool withCount = false, CancellationToken ct = default)
+Task<Page<AttributeGroup>> ListAsync(SearchListQuery? query = null, CancellationToken ct = default)
 ```
 
-Streams all options for a given attribute, following HAL pagination automatically.
+Returns one page of attribute groups; continue with `GetNextAsync`.
 
-- `attributeCode` — The attribute whose options to enumerate.
-- `withCount` — When `true`, the response includes the total item count.
-
-## `GetAttributeOptionListFullAsync`
+### `StreamAsync`
 
 ```csharp
-Task<List<AttributeOption>> GetAttributeOptionListFullAsync(string attributeCode, bool withCount = false, CancellationToken ct = default)
+IAsyncEnumerable<AttributeGroup> StreamAsync(SearchListQuery? query = null, CancellationToken ct = default)
 ```
 
-Returns all options for a given attribute as a materialised list.
+Streams all attribute groups lazily across all pages.
 
-- `attributeCode` — The attribute code.
-- `withCount` — Include total count in API response.
-
-Returns: A list of all `AttributeOption` objects.
-
-## `GetAttributeOptionListAsync`
+### `UpsertAsync`
 
 ```csharp
-Task<AttributeOptionList> GetAttributeOptionListAsync(string attributeCode, Dictionary<string, string> queryParameters, CancellationToken ct = default)
+Task<AttributeGroup> UpsertAsync(AttributeGroup group, CancellationToken ct = default)
 ```
 
-Returns an attribute option page using an arbitrary set of pre-built query parameters.
+Creates or updates one attribute group (PATCH-merge), then returns the refreshed entity.
 
-- `attributeCode` — The attribute code.
-- `queryParameters` — Raw query-string key/value pairs sent to the Akeneo API.
-
-Returns: A paginated `AttributeOptionList` with HAL navigation links.
-
-## `GetAttributeOptionListAsync`
+### `UpsertManyAsync`
 
 ```csharp
-Task<AttributeOptionList> GetAttributeOptionListAsync(string attributeCode, int page = 1, int limit = 100, bool withCount = false, CancellationToken ct = default)
+Task<BulkResult> UpsertManyAsync(IEnumerable<AttributeGroup> groups, CancellationToken ct = default)
 ```
 
-Returns a single page of options for a given attribute.
+Creates or updates many attribute groups in one HTTP call per 100 items.
 
-- `attributeCode` — The attribute code.
-- `page` — 1-based page number.
-- `limit` — Items per page (1–100).
-- `withCount` — Include total count in API response.
-
-Returns: A paginated `AttributeOptionList` with HAL navigation links.
-
-## `GetAttributeOptionAsync`
+### `CreateAsync`
 
 ```csharp
-Task<AttributeOption> GetAttributeOptionAsync(string attributeCode, string attributeOptionCode, CancellationToken ct = default)
+Task<AttributeGroup> CreateAsync(AttributeGroup group, CancellationToken ct = default)
 ```
 
-Returns a single attribute option by its code.
+Creates a new attribute group via POST (fails with 422 if it already exists).
 
-- `attributeCode` — The attribute code.
-- `attributeOptionCode` — The option code.
+## `AttributeHandle`
 
-Returns: The matching `AttributeOption`.
+One attribute by code, with its options.
 
-## `CreateOrUpdateAttributeOptionAsync`
+- `AttributeOptionsAccessor Options` — The options of this (select-type) attribute.
+
+### `GetAsync`
 
 ```csharp
-Task<AttributeOption> CreateOrUpdateAttributeOptionAsync(string attributeCode, AttributeOption attributeOption, CancellationToken ct = default)
+Task<AkeneoAttribute> GetAsync(CancellationToken ct = default)
 ```
 
-Creates or updates an attribute option via HTTP PATCH then returns the refreshed entity.
+Fetches the attribute; throws `AkeneoApiException` (incl. 404).
 
-- `attributeCode` — The attribute code.
-- `attributeOption` — The option to create or update. `Code` must be set.
-
-Returns: The updated `AttributeOption` as returned by the API.
-
-## `CreateAttributeOptionAsync`
+### `GetOrDefaultAsync`
 
 ```csharp
-Task<AttributeOption> CreateAttributeOptionAsync(string attributeCode, AttributeOption attributeOption, CancellationToken ct = default)
+Task<AkeneoAttribute> GetOrDefaultAsync(CancellationToken ct = default)
 ```
 
-Creates a new attribute option via HTTP POST and returns the created entity.
+Fetches the attribute, or `null` when it does not exist.
 
-- `attributeCode` — The attribute code.
-- `attributeOption` — The option to create.
+## `AttributeGroupHandle`
 
-Returns: The created `AttributeOption`.
+One attribute group by code.
 
-## `StreamAttributeGroupsAsync`
+### `GetAsync`
 
 ```csharp
-IAsyncEnumerable<AttributeGroup> StreamAttributeGroupsAsync(string? search = null, bool withCount = false, CancellationToken ct = default)
+Task<AttributeGroup> GetAsync(CancellationToken ct = default)
 ```
 
-Streams all attribute groups, following HAL pagination automatically.
+Fetches the attribute group; throws `AkeneoApiException` (incl. 404).
 
-- `search` — Optional JSON-encoded Akeneo search filter.
-- `withCount` — When `true`, the response includes the total item count.
-
-## `GetAttributeGroupListFullAsync`
+### `GetOrDefaultAsync`
 
 ```csharp
-Task<List<AttributeGroup>> GetAttributeGroupListFullAsync(string? search = null, bool withCount = false, CancellationToken ct = default)
+Task<AttributeGroup> GetOrDefaultAsync(CancellationToken ct = default)
 ```
 
-Returns all attribute groups as a materialised list.
+Fetches the attribute group, or `null` when it does not exist.
 
-- `search` — Optional JSON-encoded search filter.
-- `withCount` — Include total count in API response.
+## `AttributeOptionsAccessor`
 
-Returns: A list of all `AttributeGroup` objects.
+The options of one select-type attribute.
 
-## `GetAttributeGroupListAsync`
+- `AttributeOptionHandle this[string code]` — A handle on one option by its code.
+
+### `ListAsync`
 
 ```csharp
-Task<AttributeGroupList> GetAttributeGroupListAsync(Dictionary<string, string> queryParameters, CancellationToken ct = default)
+Task<Page<AttributeOption>> ListAsync(ListQuery? query = null, CancellationToken ct = default)
 ```
 
-Returns an attribute group page using an arbitrary set of pre-built query parameters.
+Returns one page of options; continue with `GetNextAsync`.
 
-- `queryParameters` — Raw query-string key/value pairs sent to the Akeneo API.
-
-Returns: A paginated `AttributeGroupList` with HAL navigation links.
-
-## `GetAttributeGroupListAsync`
+### `StreamAsync`
 
 ```csharp
-Task<AttributeGroupList> GetAttributeGroupListAsync(int page = 1, int limit = 100, string? search = null, bool withCount = false, CancellationToken ct = default)
+IAsyncEnumerable<AttributeOption> StreamAsync(ListQuery? query = null, CancellationToken ct = default)
 ```
 
-Returns a single page of attribute groups.
+Streams all options lazily across all pages.
 
-- `page` — 1-based page number.
-- `limit` — Items per page (1–100).
-- `search` — Optional JSON-encoded search filter.
-- `withCount` — Include total count in API response.
-
-Returns: A paginated `AttributeGroupList` with HAL navigation links.
-
-## `GetAttributeGroupAsync`
+### `UpsertAsync`
 
 ```csharp
-Task<AttributeGroup> GetAttributeGroupAsync(string code, CancellationToken ct = default)
+Task<AttributeOption> UpsertAsync(AttributeOption option, CancellationToken ct = default)
 ```
 
-Returns a single attribute group by its code.
+Creates or updates one option (PATCH-merge), then returns the refreshed entity.
 
-- `code` — The attribute group code.
-
-Returns: The matching `AttributeGroup`.
-
-## `CreateOrUpdateAttributeGroupAsync`
+### `UpsertManyAsync`
 
 ```csharp
-Task<AttributeGroup> CreateOrUpdateAttributeGroupAsync(AttributeGroup attributeGroup, CancellationToken ct = default)
+Task<BulkResult> UpsertManyAsync(IEnumerable<AttributeOption> options, CancellationToken ct = default)
 ```
 
-Creates or updates an attribute group via HTTP PATCH then returns the refreshed entity.
+Creates or updates many options in one HTTP call per 100 items.
 
-- `attributeGroup` — The group to create or update. `Code` must be set.
-
-Returns: The updated `AttributeGroup` as returned by the API.
-
-## `CreateAttributeGroupAsync`
+### `CreateAsync`
 
 ```csharp
-Task<AttributeGroup> CreateAttributeGroupAsync(AttributeGroup attributeGroup, CancellationToken ct = default)
+Task<AttributeOption> CreateAsync(AttributeOption option, CancellationToken ct = default)
 ```
 
-Creates a new attribute group via HTTP POST and returns the created entity.
+Creates a new option via POST (fails with 422 if it already exists).
 
-- `attributeGroup` — The group to create.
+## `AttributeOptionHandle`
 
-Returns: The created `AttributeGroup`.
+One attribute option by code.
+
+### `GetAsync`
+
+```csharp
+Task<AttributeOption> GetAsync(CancellationToken ct = default)
+```
+
+Fetches the option; throws `AkeneoApiException` (incl. 404).
+
+### `GetOrDefaultAsync`
+
+```csharp
+Task<AttributeOption> GetOrDefaultAsync(CancellationToken ct = default)
+```
+
+Fetches the option, or `null` when it does not exist.
 

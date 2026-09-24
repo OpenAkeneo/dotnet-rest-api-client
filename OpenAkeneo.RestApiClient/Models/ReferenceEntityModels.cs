@@ -184,17 +184,27 @@ namespace OpenAkeneo.RestApiClient.Models
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string? ReferenceEntityCode { get; set; }
 
-        /// <summary>Timestamp of when this record was created (Unix epoch seconds). Server-managed; omit from write payloads.</summary>
-        [JsonPropertyName("created")]
-        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-        [JsonConverter(typeof(EpochSecondsConverter))]
+        // Server-managed — deserialized via the private *Wire shadow properties below, but never
+        // serialized back out (regardless of value) so fetch-then-save round trips can't re-send them.
+        /// <summary>Timestamp of when this record was created (Unix epoch seconds). Server-managed; never valid on a write payload.</summary>
+        [JsonIgnore]
         public DateTimeOffset? Created { get; set; }
 
-        /// <summary>Timestamp of the last update (Unix epoch seconds). Server-managed; omit from write payloads.</summary>
+        [JsonPropertyName("created")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonInclude]
+        [JsonConverter(typeof(EpochSecondsConverter))]
+        private DateTimeOffset? CreatedWire { get => null; set => Created = value; }
+
+        /// <summary>Timestamp of the last update (Unix epoch seconds). Server-managed; never valid on a write payload.</summary>
+        [JsonIgnore]
+        public DateTimeOffset? Updated { get; set; }
+
         [JsonPropertyName("updated")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonInclude]
         [JsonConverter(typeof(EpochSecondsConverter))]
-        public DateTimeOffset? Updated { get; set; }
+        private DateTimeOffset? UpdatedWire { get => null; set => Updated = value; }
 
         /// <summary>Attribute values keyed by attribute code; each entry is a list of locale/channel-specific values.</summary>
         [JsonPropertyName("values")]

@@ -1,270 +1,192 @@
 # Catalogs — OpenAkeneo.RestApiClient
 
-Methods on `AkeneoContext` for the Catalogs domain. All methods are async and
-accept an optional trailing `CancellationToken ct`. All throw `AkeneoApiException` on
-non-success responses. Generated from the compiled v0.9.2 surface — do not edit by hand.
+The `client.Catalogs` resource: reach entities through handles/indexers and call the verbs on them.
+All async methods accept an optional trailing `CancellationToken ct` and throw
+`AkeneoApiException` on non-success responses. Generated from the compiled v0.10.0 surface — do not edit by hand.
 
-**Domain notes:**
+**Resource notes:**
 - "Catalogs for Apps" — requires an app token with the feature; classic connection tokens get
-  403/404 on every endpoint here.
-- Catalog product listings paginate by `search_after` only.
-- `GetCatalogMapped*ListAsync` return **raw JSON strings** (the shape depends on the catalog's
-  mapping schema, so no typed model exists).
+  403/404 on every endpoint here (`Capabilities.HasAsync(Feature.CatalogsForApps)`).
+- Catalog product listings (`this[id].Products`) paginate by `search_after` only.
+- `this[id].Mapped.*RawAsync` return **raw JSON strings** (the shape depends on the catalog's
+  mapping schema, so no typed model exists); the mapping schema itself lives under
+  `this[id].MappingSchema`.
 
-## `GetCatalogListAsync`
+## `CatalogsResource`
 
-```csharp
-Task<CatalogList> GetCatalogListAsync(int page = 1, int limit = 100, CancellationToken ct = default)
-```
+Catalogs for Apps (feature-gated: classic connection tokens get 403/404 here).
 
-Returns a page of catalogs (Catalog for Apps feature).
+- `CatalogHandle this[string id]` — A handle on one catalog by its UUID.
 
-- `page` — 1-based page number.
-- `limit` — Items per page (1–100).
-
-Returns: A `CatalogList` with HAL navigation links.
-
-## `StreamCatalogsAsync`
+### `ListAsync`
 
 ```csharp
-IAsyncEnumerable<Catalog> StreamCatalogsAsync(CancellationToken ct = default)
+Task<Page<Catalog>> ListAsync(ListQuery? query = null, CancellationToken ct = default)
 ```
 
-Streams all catalogs, following HAL pagination automatically.
+Returns one page of catalogs; continue with `GetNextAsync`.
 
-## `GetCatalogListFullAsync`
+### `StreamAsync`
 
 ```csharp
-Task<List<Catalog>> GetCatalogListFullAsync(CancellationToken ct = default)
+IAsyncEnumerable<Catalog> StreamAsync(ListQuery? query = null, CancellationToken ct = default)
 ```
 
-Returns all catalogs as a materialised list.
+Streams all catalogs lazily across all pages.
 
-Returns: A list of all `Catalog` objects.
-
-## `GetCatalogAsync`
+### `CreateAsync`
 
 ```csharp
-Task<Catalog> GetCatalogAsync(string id, CancellationToken ct = default)
+Task<Catalog> CreateAsync(Catalog catalog, CancellationToken ct = default)
 ```
 
-Returns a single catalog by its ID.
+Creates a new catalog and returns the created entity (this POST returns a body).
 
-- `id` — The catalog UUID.
+## `CatalogHandle`
 
-Returns: The matching `Catalog`.
+One catalog by UUID, with its product listings and mapping schema.
 
-## `GetCatalogProductUuidListAsync`
+- `CatalogProductsAccessor Products` — The full product objects belonging to this catalog.
+- `CatalogMappedAccessor Mapped` — The mapped-product/model projections (raw JSON — their shape depends on the mapping schema).
+- `CatalogMappingSchemaAccessor MappingSchema` — The product mapping schema of this catalog.
+
+### `GetAsync`
 
 ```csharp
-Task<CatalogProductUuidList> GetCatalogProductUuidListAsync(string catalogId, int limit = 100, string? searchAfter = null, CancellationToken ct = default)
+Task<Catalog> GetAsync(CancellationToken ct = default)
 ```
 
-Returns a page of product UUIDs belonging to a catalog.
+Fetches the catalog; throws `AkeneoApiException` (incl. 404).
 
-- `catalogId` — The catalog UUID.
-- `limit` — Items per page (1–100).
-- `searchAfter` — Cursor for keyset pagination. This endpoint paginates only via `search_after`.
-
-Returns: A `CatalogProductUuidList` with HAL navigation links.
-
-## `GetCatalogProductListAsync`
+### `GetOrDefaultAsync`
 
 ```csharp
-Task<ProductUuidList> GetCatalogProductListAsync(string catalogId, int limit = 100, string? searchAfter = null, CancellationToken ct = default)
+Task<Catalog> GetOrDefaultAsync(CancellationToken ct = default)
 ```
 
-Returns a page of full product objects belonging to a catalog.
+Fetches the catalog, or `null` when it does not exist.
 
-- `catalogId` — The catalog UUID.
-- `limit` — Items per page (1–100).
-- `searchAfter` — Cursor for keyset pagination. This endpoint paginates only via `search_after`.
-
-Returns: A `ProductUuidList` with HAL navigation links.
-
-## `StreamCatalogProductUuidsAsync`
+### `UpsertAsync`
 
 ```csharp
-IAsyncEnumerable<string> StreamCatalogProductUuidsAsync(string catalogId, CancellationToken ct = default)
+Task<Catalog> UpsertAsync(Catalog catalog, CancellationToken ct = default)
 ```
 
-Streams all product UUIDs belonging to a catalog, following HAL pagination automatically.
+Updates the catalog's properties (PATCH-merge), then returns the refreshed entity.
 
-- `catalogId` — The catalog UUID.
-
-Returns: An async stream of product UUID strings.
-
-## `GetCatalogProductUuidListFullAsync`
+### `DeleteAsync`
 
 ```csharp
-Task<List<string>> GetCatalogProductUuidListFullAsync(string catalogId, CancellationToken ct = default)
+Task DeleteAsync(CancellationToken ct = default)
 ```
 
-Returns all product UUIDs belonging to a catalog as a materialised list.
+Deletes the catalog.
 
-- `catalogId` — The catalog UUID.
-
-Returns: A list of all product UUID strings.
-
-## `StreamCatalogProductsAsync`
+### `DuplicateAsync`
 
 ```csharp
-IAsyncEnumerable<ProductUuid> StreamCatalogProductsAsync(string catalogId, CancellationToken ct = default)
+Task<Catalog> DuplicateAsync(CancellationToken ct = default)
 ```
 
-Streams all full product objects belonging to a catalog, following HAL pagination automatically.
+Duplicates the catalog and returns the new one.
 
-- `catalogId` — The catalog UUID.
+## `CatalogProductsAccessor`
 
-Returns: An async stream of `ProductUuid` objects.
+Products (and product UUIDs) of one catalog. Keyset pagination only.
 
-## `GetCatalogProductListFullAsync`
+### `GetAsync`
 
 ```csharp
-Task<List<ProductUuid>> GetCatalogProductListFullAsync(string catalogId, CancellationToken ct = default)
+Task<ProductUuid> GetAsync(string uuid, CancellationToken ct = default)
 ```
 
-Returns all full product objects belonging to a catalog as a materialised list.
+Fetches one catalog product by UUID.
 
-- `catalogId` — The catalog UUID.
-
-Returns: A list of all `ProductUuid` objects.
-
-## `GetCatalogProductAsync`
+### `ListAsync`
 
 ```csharp
-Task<ProductUuid> GetCatalogProductAsync(string catalogId, string uuid, CancellationToken ct = default)
+Task<Page<ProductUuid>> ListAsync(int pageSize = 100, CancellationToken ct = default)
 ```
 
-Returns a single catalog product by its UUID.
+Returns one page of full product objects; continue with `GetNextAsync`.
 
-- `catalogId` — The catalog UUID.
-- `uuid` — The product UUID.
-
-Returns: The matching `ProductUuid`.
-
-## `GetCatalogMappedProductListAsync`
+### `StreamAsync`
 
 ```csharp
-Task<string> GetCatalogMappedProductListAsync(string catalogId, int limit = 100, string? searchAfter = null, CancellationToken ct = default)
+IAsyncEnumerable<ProductUuid> StreamAsync(int pageSize = 100, CancellationToken ct = default)
 ```
 
-Returns a raw JSON string of mapped products for a catalog. The schema depends on the catalog's mapping configuration.
+Streams all full product objects lazily.
 
-- `catalogId` — The catalog UUID.
-- `limit` — Items per page (1–100).
-- `searchAfter` — Cursor for keyset pagination.
-
-Returns: Raw JSON response string.
-
-## `GetCatalogMappedModelListAsync`
+### `ListUuidsAsync`
 
 ```csharp
-Task<string> GetCatalogMappedModelListAsync(string catalogId, int limit = 100, string? searchAfter = null, CancellationToken ct = default)
+Task<Page<string>> ListUuidsAsync(int pageSize = 100, CancellationToken ct = default)
 ```
 
-Returns a raw JSON string of mapped product models for a catalog.
+Returns one page of product UUID strings.
 
-- `catalogId` — The catalog UUID.
-- `limit` — Items per page (1–100).
-- `searchAfter` — Cursor for keyset pagination.
-
-Returns: Raw JSON response string.
-
-## `GetCatalogMappedVariantListAsync`
+### `StreamUuidsAsync`
 
 ```csharp
-Task<string> GetCatalogMappedVariantListAsync(string catalogId, string modelCode, int limit = 100, string? searchAfter = null, CancellationToken ct = default)
+IAsyncEnumerable<string> StreamUuidsAsync(int pageSize = 100, CancellationToken ct = default)
 ```
 
-Returns a raw JSON string of mapped variants of a product model for a catalog.
+Streams all product UUID strings lazily.
 
-- `catalogId` — The catalog UUID.
-- `modelCode` — The product model code whose variants to retrieve.
-- `limit` — Items per page (1–100).
-- `searchAfter` — Cursor for keyset pagination.
+## `CatalogMappedAccessor`
 
-Returns: Raw JSON response string.
+Mapped products/models of one catalog (raw JSON responses by design).
 
-## `GetCatalogMappingSchemaAsync`
+### `GetProductsRawAsync`
 
 ```csharp
-Task<CatalogMappingSchema> GetCatalogMappingSchemaAsync(string catalogId, CancellationToken ct = default)
+Task<string> GetProductsRawAsync(int pageSize = 100, string? searchAfter = null, CancellationToken ct = default)
 ```
 
-Returns the product mapping schema defined for a catalog.
+Returns a raw JSON page of mapped products (shape depends on the mapping schema).
 
-- `catalogId` — The catalog UUID.
-
-Returns: The `CatalogMappingSchema` for the catalog.
-
-## `CreateCatalogAsync`
+### `GetModelsRawAsync`
 
 ```csharp
-Task<Catalog> CreateCatalogAsync(Catalog catalog, CancellationToken ct = default)
+Task<string> GetModelsRawAsync(int pageSize = 100, string? searchAfter = null, CancellationToken ct = default)
 ```
 
-Creates a new catalog and returns the created entity.
+Returns a raw JSON page of mapped product models.
 
-- `catalog` — The catalog to create (must include at least `name`).
-
-Returns: The created `Catalog`.
-
-## `UpdateCatalogAsync`
+### `GetModelVariantsRawAsync`
 
 ```csharp
-Task<Catalog> UpdateCatalogAsync(string catalogId, Catalog catalog, CancellationToken ct = default)
+Task<string> GetModelVariantsRawAsync(string modelCode, int pageSize = 100, string? searchAfter = null, CancellationToken ct = default)
 ```
 
-Updates a catalog's properties (e.g. name, enabled) and returns the updated entity.
+Returns a raw JSON page of the mapped variants of one model.
 
-- `catalogId` — The catalog UUID.
-- `catalog` — The properties to update.
+## `CatalogMappingSchemaAccessor`
 
-Returns: The updated `Catalog`.
+The product mapping schema of one catalog.
 
-## `DeleteCatalogAsync`
+### `GetAsync`
 
 ```csharp
-Task DeleteCatalogAsync(string catalogId, CancellationToken ct = default)
+Task<CatalogMappingSchema> GetAsync(CancellationToken ct = default)
 ```
 
-Deletes a catalog.
+Fetches the mapping schema.
 
-- `catalogId` — The catalog UUID to delete.
-
-## `DuplicateCatalogAsync`
+### `SetAsync`
 
 ```csharp
-Task<Catalog> DuplicateCatalogAsync(string catalogId, CancellationToken ct = default)
+Task SetAsync(string schemaJson, CancellationToken ct = default)
 ```
 
-Duplicates an existing catalog and returns the new catalog.
+Creates or replaces the mapping schema (raw JSON body per the Akeneo mapping format).
 
-- `catalogId` — The UUID of the catalog to duplicate.
-
-Returns: The newly created duplicate `Catalog`.
-
-## `SetCatalogMappingSchemaAsync`
+### `DeleteAsync`
 
 ```csharp
-Task<string> SetCatalogMappingSchemaAsync(string catalogId, string schemaJson, CancellationToken ct = default)
+Task DeleteAsync(CancellationToken ct = default)
 ```
 
-Creates or replaces the product mapping schema for a catalog.
-
-- `catalogId` — The catalog UUID.
-- `schemaJson` — The mapping schema as a raw JSON string.
-
-Returns: Response body string (typically empty on success).
-
-## `DeleteCatalogMappingSchemaAsync`
-
-```csharp
-Task DeleteCatalogMappingSchemaAsync(string catalogId, CancellationToken ct = default)
-```
-
-Deletes the product mapping schema for a catalog.
-
-- `catalogId` — The catalog UUID.
+Deletes the mapping schema.
 

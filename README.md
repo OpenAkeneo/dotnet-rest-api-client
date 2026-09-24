@@ -5,7 +5,7 @@
 [![Build](https://github.com/OpenAkeneo/dotnet-rest-api-client/actions/workflows/ci.yml/badge.svg)](https://github.com/OpenAkeneo/dotnet-rest-api-client/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/OpenAkeneo/dotnet-rest-api-client/blob/main/LICENSE)
 
-Unofficial .NET client library for the [Akeneo PIM](https://www.akeneo.com/) REST API — typed models, automatic OAuth token management, streaming pagination, and Polly-based retry handling.
+Unofficial .NET client library for the [Akeneo PIM](https://www.akeneo.com/) REST API — a resource-oriented client with typed models, automatic OAuth token management, streaming pagination, and Polly-based retry handling.
 
 > Note: This project is currently in development, APIs may change between minor versions until 1.0. Use at your own risk!
 
@@ -23,17 +23,18 @@ Akeneo does not publish an official .NET SDK. The options available are either o
 
 ## Features
 
-- **Spec-complete**: a typed method for every operation in the Akeneo REST API specification — products, models, attributes, families, categories, channels, reference entities, assets, catalogs, rules, workflows, UI extensions, jobs, and media
-- Two-layer architecture: low-level HTTP service + high-level typed context
-- Automatic OAuth token acquisition, shared caching across DI resolutions, and proactive refresh at 75% of token lifetime
-- Transparent 401 retry — fetches a new token and retries once without any extra code
-- `IAsyncEnumerable<T>` streaming for all list resources — handles pagination automatically, including `search_after` cursors (no 10 000-item page ceiling on products)
-- **Bulk create-or-update** for all batchable resources: 100 items per HTTP call, auto-chunked, with typed per-item results
-- Streaming media downloads (`Stream`-returning variants) for large files
+- **Spec-complete**: every operation in the Akeneo REST API specification — products, models, attributes, families, categories, channels, reference entities, assets, catalogs, rules, workflows, UI extensions, jobs, and media
+- **Resource-oriented `AkeneoClient`**: navigate by domain concept (`client.Products[uuid]`, `client.Attributes["color"].Options["red"]`, `client.Products.Models["tee"].Variants`) with a uniform verb grammar — `GetAsync` / `GetOrDefaultAsync` (null on 404) / `ListAsync` / `StreamAsync` / `UpsertAsync` / `UpsertManyAsync` / `CreateAsync` / `DeleteAsync`
+- **Typed attribute values**: write with builders (`Value.Metric(12.5m, "KILOGRAM")`), read with safe accessors (`TryAsMetric`, `TryAsPrices`, …) — no hand-assembled dictionaries, no runtime-type guessing
+- Automatic OAuth token acquisition, shared caching across DI resolutions, and proactive refresh at 75% of token lifetime; transparent 401 retry
+- `IAsyncEnumerable<T>` streaming for all list resources — pagination handled internally by ONE paginator, including `search_after` cursors (no 10 000-item page ceiling on products); single pages self-continue via `Page<T>.GetNextAsync()`
+- **Bulk upserts** on every batchable resource: 100 items per HTTP call, auto-chunked, returning a typed `BulkResult` with per-item outcomes
+- **Typed media uploads**: `MediaTarget.Product/ProductModel/Category` links the file to its attribute value in one call; streaming downloads for large files
+- **Feature probes**: `client.Capabilities.HasAsync(Feature.ReferenceEntities)` — cached, typed detection for Enterprise/plan-gated features
+- Named multi-tenant connections via DI (`AddAkeneoClient("tenant-b", …)` + `IAkeneoClientFactory`)
 - Polly resilience pipeline: 5 retries with exponential back-off, jitter, and `Retry-After` support — verb-aware, so non-idempotent POSTs are never replayed after ambiguous failures
-- `CancellationToken` support on every method
-- Optional disk-based token cache for persistence across process restarts
-- LLM-ready documentation (`llms.txt` + per-domain pages) generated from the compiled surface and shipped in the package
+- `CancellationToken` support on every method; optional disk-based token cache
+- LLM-ready documentation (`llms.txt` + per-resource pages) generated from the compiled surface and shipped in the package
 
 ---
 
@@ -41,17 +42,17 @@ Akeneo does not publish an official .NET SDK. The options available are either o
 
 Are you using an AI coding assistant (like GitHub Copilot, Cursor, or Claude) to help you build with `OpenAkeneo.RestApiClient`? The library ships LLM-oriented documentation following the **llms.txt** convention, generated directly from the compiled API surface so it can never drift from the code:
 
-- **[llms.txt](https://raw.githubusercontent.com/OpenAkeneo/dotnet-rest-api-client/main/llms.txt)** — the single entry point: setup, the core patterns and gotchas, a task→method decision table, and links to per-domain reference pages.
-- **[docs/api/](https://github.com/OpenAkeneo/dotnet-rest-api-client/tree/main/docs/api)** — one compact page per domain (products, assets, bulk, …) with every method's exact signature, purpose, parameters, and domain-specific pitfalls.
+- **[llms.txt](https://raw.githubusercontent.com/OpenAkeneo/dotnet-rest-api-client/main/llms.txt)** — the single entry point: setup, the core patterns and gotchas, a task→call decision table, and links to per-resource reference pages.
+- **[docs/api/](https://github.com/OpenAkeneo/dotnet-rest-api-client/tree/main/docs/api)** — one compact page per resource (products, asset families, workflows, …) with every type and member's exact signature, purpose, parameters, and resource-specific pitfalls — plus **[migration.md](https://github.com/OpenAkeneo/dotnet-rest-api-client/blob/main/docs/api/migration.md)** mapping every legacy `AkeneoContext` method to its `AkeneoClient` replacement.
 
 Both are also included in the NuGet package (`llms.txt` at the package root, pages under `docs/`), so agents working offline can read them from the package cache at `~/.nuget/packages/openakeneo.restapiclient/<version>/`.
 
 **Prompt Example:**
-> "Read `https://raw.githubusercontent.com/OpenAkeneo/dotnet-rest-api-client/main/llms.txt`, pick the right methods for updating products, then follow its per-domain links for exact signatures before writing the C# code."
+> "Read `https://raw.githubusercontent.com/OpenAkeneo/dotnet-rest-api-client/main/llms.txt`, pick the right calls for updating products, then follow its per-resource links for exact signatures before writing the C# code."
 
-The per-domain pages also carry the instance-confirmed reference data an assistant needs to write
+The per-resource pages also carry the instance-confirmed reference data an assistant needs to write
 correct values: valid `Type` string literals for product/reference-entity/asset attributes, the
-runtime `Data` shape per attribute type (and which .NET type to use with `GetData<T>()`), valid
+runtime `Data` shape per attribute type (and which builder/reader to use), valid
 `ValidationRule`/`MediaType` literals, and which model fields are server-managed and must be
 omitted from write payloads.
 
@@ -78,14 +79,14 @@ var configuration = new ConfigurationBuilder()
 
 var settings = configuration.GetSection("AkeneoSettings").Get<AkeneoRestApiSettings>();
 
-// 2. Create the client
-var context = new AkeneoContext(settings);
+// 2. Create the client (owns its HttpClient — dispose it; for services use DI, see below)
+using var client = new AkeneoClient(settings);
 
 // 3. Use it
-await foreach (var product in context.StreamProductUuidsAsync())
-{
+await foreach (var product in client.Products.StreamAsync())
     Console.WriteLine($"{product.Uuid} — enabled: {product.Enabled}");
-}
+
+var shirt = await client.Products.BySku("shirt-001").GetOrDefaultAsync();  // null if absent
 ```
 
 ---
@@ -117,12 +118,30 @@ Copy `appsettings.example.json` to `appsettings.json` and fill in your credentia
 
 ## Architecture
 
-| Layer | Class | Responsibility |
-|-------|-------|----------------|
-| Low-level | `AkeneoRestApiService` | OAuth, HTTP, retries, token cache |
-| High-level | `AkeneoContext` | Typed methods for all Akeneo resources |
+| Layer | Type | Responsibility |
+|-------|------|----------------|
+| Low-level | `AkeneoRestApiService` | OAuth, HTTP, retries, token cache (escape hatch: `client.Service`) |
+| High-level | `AkeneoClient` | Resource-oriented surface: `Products`, `Attributes`, `Families`, … |
+| Legacy | `AkeneoContext` | The 0.9 flat surface — `[Obsolete]`, delegates into `AkeneoClient`; kept indefinitely but frozen |
 
-For most use cases, only `AkeneoContext` is needed.
+For most use cases, only `AkeneoClient` is needed.
+
+---
+
+## Migrating from 0.9 (`AkeneoContext`)
+
+Every flat `AkeneoContext` method still works in 0.10 but is `[Obsolete]` and now delegates into
+the facade — the compiler warning on each call site names its exact replacement, and
+[docs/api/migration.md](docs/api/migration.md) lists the complete map (all 229 methods). To
+migrate incrementally, reach the facade from an existing context:
+
+```csharp
+var client = context.Client;   // same connection, same token — migrate call sites one by one
+```
+
+The flat surface stays available indefinitely as a thin delegation layer, but it is frozen —
+new capabilities land on `AkeneoClient` only. Suppress the deprecation warnings with
+`<NoWarn>$(NoWarn);CS0618</NoWarn>` if you choose to stay on it.
 
 ---
 
@@ -137,21 +156,14 @@ var settings = builder.Configuration.GetSection("AkeneoSettings").Get<AkeneoRest
 builder.Services.AddAkeneoClient(settings);
 ```
 
-Then inject `AkeneoContext` into your services:
+Then inject `AkeneoClient` into your services:
 
 ```csharp
-public class ProductSyncService
+public class ProductSyncService(AkeneoClient akeneo)
 {
-    private readonly AkeneoContext _akeneo;
-
-    public ProductSyncService(AkeneoContext akeneo)
-    {
-        _akeneo = akeneo;
-    }
-
     public async Task SyncAsync(CancellationToken ct)
     {
-        await foreach (var product in _akeneo.StreamProductUuidsAsync(ct: ct))
+        await foreach (var product in akeneo.Products.StreamAsync(ct: ct))
         {
             // process product
         }
@@ -159,7 +171,23 @@ public class ProductSyncService
 }
 ```
 
-For scripts and console apps where DI is not used, `new AkeneoContext(settings)` is the simpler option.
+Multiple tenants? Register named connections and resolve them via the factory:
+
+```csharp
+builder.Services.AddAkeneoClient("production", prodSettings);
+builder.Services.AddAkeneoClient("sandbox", builder.Configuration.GetSection("AkeneoSandbox"));
+
+public class SyncJob(IAkeneoClientFactory akeneo)
+{
+    public async Task RunAsync(CancellationToken ct)
+    {
+        var sandbox = akeneo.Get("sandbox");
+        // ...
+    }
+}
+```
+
+For scripts and console apps where DI is not used, `new AkeneoClient(settings)` is the simpler option.
 
 ---
 
@@ -170,8 +198,8 @@ For scripts and console apps where DI is not used, `new AkeneoContext(settings)`
 Tokens are acquired automatically on the first call. Explicit control is also available:
 
 ```csharp
-var token = await context.Service.GetTokenAsync();
-var freshToken = await context.Service.GetTokenAsync(forceRefresh: true);
+var token = await client.Service.GetTokenAsync();
+var freshToken = await client.Service.GetTokenAsync(forceRefresh: true);
 ```
 
 Tokens are refreshed automatically at 75% of their lifetime. On a `401 Unauthorized` response the service transparently fetches a new token and retries once.
@@ -180,20 +208,22 @@ Tokens are refreshed automatically at 75% of their lifetime. On a `401 Unauthori
 
 ### Error Handling
 
-All API errors throw `AkeneoApiException`:
+All API errors throw `AkeneoApiException` — and for the common "does it exist?" case,
+`GetOrDefaultAsync` returns `null` instead of throwing on 404:
 
 ```csharp
+var product = await client.Products[uuid].GetOrDefaultAsync();
+if (product is null) { /* not found */ }
+
 try
 {
-    var product = await context.GetProductUuidAsync("non-existent-uuid");
-}
-catch (AkeneoApiException ex) when (ex.StatusCode == HttpStatusCode.NotFound)
-{
-    Console.WriteLine($"Product not found: {ex.ApiMessage}");
+    await client.Products.UpsertAsync(invalidProduct);
 }
 catch (AkeneoApiException ex)
 {
     Console.WriteLine($"API error {ex.StatusCode} at {ex.RequestUrl}: {ex.ApiMessage}");
+    foreach (var error in ex.FieldErrors ?? [])
+        Console.WriteLine($"  {error.Property}: {error.Message}");
 }
 ```
 
@@ -201,480 +231,191 @@ catch (AkeneoApiException ex)
 
 ### Pagination Patterns
 
-Every list resource exposes three access patterns:
+Every list resource exposes the same two access patterns:
 
-| Method | Description |
-|--------|-------------|
-| `StreamXxxAsync()` | `IAsyncEnumerable<T>` — yields items one-by-one, fetches pages on demand. Best for large catalogs. |
-| `GetXxxListAsync(page, limit)` | Returns a single page with HAL navigation links. |
-| `GetXxxListFullAsync()` | Buffers all pages into a `List<T>`. Convenient but may use significant memory on large catalogs. |
+| Call | Description |
+|------|-------------|
+| `StreamAsync(query)` | `IAsyncEnumerable<T>` — yields items one-by-one, fetches pages on demand. Best for large catalogs; products use `search_after` internally (no 10k ceiling). |
+| `ListAsync(query)` | One `Page<T>` (an `IReadOnlyList<T>`): continue with `page.HasNext` / `page.GetNextAsync()`; `page.TotalCount` when the query sets `WithCount = true`. |
+
+Materialise a stream with the bundled extension: `await client.Attributes.StreamAsync().ToListAsync()`.
 
 ---
 
 ### Search Filter Syntax
 
-Many list methods accept a `search` parameter. The value is a JSON-encoded Akeneo search filter following the [Akeneo filter syntax](https://api.akeneo.com/documentation/filter.html):
+List queries accept a `Search` filter — JSON following the [Akeneo filter syntax](https://api.akeneo.com/documentation/filter.html):
 
 ```csharp
-// Products enabled in the ecommerce channel
-var search = """{"enabled":[{"operator":"=","value":true}]}""";
-
-// Products updated since a date
-var search = """{"updated":[{"operator":">","value":"2024-01-01 00:00:00"}]}""";
-
-// Products in a specific category (including children)
-var search = """{"categories":[{"operator":"IN CHILDREN","value":["master"]}]}""";
+// Products enabled in the ecommerce channel, two locales
+var query = new ProductQuery
+{
+    Search = """{"enabled":[{"operator":"=","value":true}]}""",
+    Scope = "ecommerce",
+    Locales = ["en_US", "fr_FR"]
+};
+await foreach (var product in client.Products.StreamAsync(query))
+    Console.WriteLine(product.Uuid);
 
 // Attributes of a specific type
-var search = """{"type":[{"operator":"IN","value":["pim_catalog_simpleselect","pim_catalog_multiselect"]}]}""";
+var attrQuery = new AttributeQuery
+{
+    Search = """{"type":[{"operator":"IN","value":["pim_catalog_simpleselect"]}]}"""
+};
 ```
 
-The `search` value must be URL-safe JSON — the library handles encoding automatically.
+The `Search` value must be valid JSON — the library handles URL encoding automatically.
 
 ---
 
-### System Information
+### Products
 
-```csharp
-var info = await context.GetSystemInformationAsync();
-Console.WriteLine($"Akeneo version: {info.Version}, edition: {info.Edition}");
-```
-
----
-
-### Products (UUID-based)
-
-The preferred modern API uses product UUIDs.
+Two addresses for the same entities: **UUID** (modern) and **SKU/identifier** (legacy).
 
 ```csharp
 // Stream all products
-await foreach (var product in context.StreamProductUuidsAsync())
-    Console.WriteLine($"{product.Uuid} — enabled: {product.Enabled}");
+await foreach (var p in client.Products.StreamAsync())
+    Console.WriteLine($"{p.Uuid} — enabled: {p.Enabled}");
 
-// Stream with search filter, scoped to a channel with specific locales
-var search = """{"enabled":[{"operator":"=","value":true}]}""";
-await foreach (var product in context.StreamProductUuidsAsync(
-    search: search,
-    scope: "ecommerce",
-    locales: "en_US,fr_FR"))
+// One product — by UUID or by SKU
+var byUuid = await client.Products[Guid.Parse("a4f47e32-...")].GetAsync();
+var bySku  = await client.Products.BySku("shirt-001").GetOrDefaultAsync();
+
+// Create or update (PATCH-merge; returns the refreshed entity)
+var updated = await client.Products.UpsertAsync(new ProductIdentifier
 {
-    Console.WriteLine(product.Uuid);
-}
-
-// Include CDN share links for asset_collection attribute values
-await foreach (var product in context.StreamProductUuidsAsync(withAssetShareLinks: true))
-{
-    // product.Values["my_asset_collection"][0].GetLinkedData<Dictionary<string, AssetCollectionLinkedDataEntry>>()
-}
-
-// Single product by UUID
-var product = await context.GetProductUuidAsync("a4f47e32-b29c-4f3d-a0b2-123456789abc");
-
-// Create or update (PATCH)
-await context.CreateOrUpdateProductUuidAsync(new ProductUuid
-{
-    Uuid = "a4f47e32-b29c-4f3d-a0b2-123456789abc",
-    Enabled = true,
-    Family = "clothing"
-});
-
-// Create (POST — returns the created product)
-var created = await context.CreateProductUuidAsync(new ProductUuid
-{
+    Identifier = "shirt-001",
     Family = "clothing",
     Enabled = true
 });
 
-// Delete
-await context.DeleteProductUuidAsync("a4f47e32-b29c-4f3d-a0b2-123456789abc");
+// Create with a server-generated UUID (POST; resolved from the Location header)
+var created = await client.Products.CreateAsync(new ProductUuid { Family = "clothing" });
 
-// Submit for approval (requires Workflow feature)
-await context.SubmitProductUuidProposalAsync("a4f47e32-b29c-4f3d-a0b2-123456789abc");
-
-// Search product UUIDs (returns the matching UUIDs list resource)
-var searchBody = """{"search":{"enabled":[{"operator":"=","value":true}]}}""";
-var uuids = await context.SearchProductUuidsAsync(searchBody);
-
-// Upload a media file onto a product attribute value (the product/attribute link is
-// required by the API) — returns the created media-file code.
-var fileBytes = await File.ReadAllBytesAsync("image.jpg");
-var productJson = """{"identifier":"my-sku","attribute":"picture","scope":null,"locale":null}""";
-var fileCode = await context.UploadProductMediaFileAsync(fileBytes, "image.jpg", "image/jpeg", productJson);
-
-// Draft (requires Workflow feature)
-var draft = await context.GetProductUuidDraftAsync("a4f47e32-b29c-4f3d-a0b2-123456789abc");
-```
-
----
-
-### Products (Identifier-based)
-
-The legacy identifier (SKU) API is also fully supported.
-
-```csharp
-await foreach (var product in context.StreamProductIdentifiersAsync())
-    Console.WriteLine(product.Identifier);
-
-var product = await context.GetProductIdentifierAsync("my-sku-001");
-
-await context.CreateOrUpdateProductIdentifierAsync(new ProductIdentifier
-{
-    Identifier = "my-sku-001",
-    Family = "clothing",
-    Enabled = true
-});
-
-// Create (POST)
-var created = await context.CreateProductIdentifierAsync(new ProductIdentifier
-{
-    Identifier = "new-sku-002",
-    Family = "clothing"
-});
+// Bulk import — one HTTP call per 100 items, typed per-item results
+var result = await client.Products.UpsertManyAsync(products);
+if (!result.AllSucceeded)
+    foreach (var failure in result.Failures)
+        Console.WriteLine($"{failure.Key}: {failure.StatusCode} {failure.Message}");
 
 // Delete
-await context.DeleteProductIdentifierAsync("my-sku-001");
+await client.Products.BySku("shirt-001").DeleteAsync();
 
-// Submit for approval (requires Workflow feature)
-await context.SubmitProductIdentifierProposalAsync("my-sku-001");
-
-var draft = await context.GetProductIdentifierDraftAsync("my-sku-001");
+// Search with a POST body (filter payloads too large for a query string)
+var page = await client.Products.SearchAsync("""{"search":{"enabled":[{"operator":"=","value":true}]}}""");
 ```
 
 ---
 
-### Reading Product Attribute Values
-
-Product attribute values live in `product.Values`, keyed by attribute code. Each entry is a list of `ProductValue` objects (one per locale/scope combination).
+### Attribute Values — typed read & write
 
 ```csharp
-var product = await context.GetProductUuidAsync("a4f47e32-b29c-4f3d-a0b2-123456789abc");
+var product = await client.Products.BySku("shirt-001").GetAsync();
 
-if (product.Values != null && product.Values.TryGetValue("name", out var nameValues))
-{
-    // Get the en_US value (non-scopable attribute)
-    var enValue = nameValues.FirstOrDefault(v => v.Locale == "en_US");
-    Console.WriteLine(enValue?.GetStringData()); // returns string directly
-}
+// Write: builders assemble the correct wire shape (culture-invariant)
+product.SetValue("name", Value.Text("Classic Tee"), locale: "en_US");
+product.SetValue("weight", Value.Metric(0.2m, "KILOGRAM"));
+product.SetValue("price", Value.Prices(("EUR", 29.90m), ("USD", 32.00m)));
+product.SetValue("is_new", Value.Boolean(true));
+await client.Products.UpsertAsync(product);
 
-// Numeric attribute
-if (product.Values.TryGetValue("weight", out var weightValues))
-{
-    var metric = weightValues.FirstOrDefault(v => v.Locale == null && v.Scope == null)
-                             ?.GetData<MetricValue>();
-    Console.WriteLine($"{metric?.Amount} {metric?.Unit}"); // e.g. "1.5 KILOGRAM"
-}
+// Read: TryAs* accessors return false on shape mismatch instead of throwing
+if (product.GetValue("weight") is { } weight && weight.TryAsMetric(out var metric))
+    Console.WriteLine($"{metric.Amount} {metric.Unit}");
 
-// Boolean attribute
-if (product.Values.TryGetValue("is_new", out var isNewValues))
-{
-    bool? isNew = isNewValues.FirstOrDefault()?.GetData<bool>();
-}
-
-// Multiselect attribute (list of option codes)
-if (product.Values.TryGetValue("color", out var colorValues))
-{
-    var codes = colorValues.FirstOrDefault()?.GetData<List<string>>();
-}
-
-// Price collection
-if (product.Values.TryGetValue("price", out var priceValues))
-{
-    var prices = priceValues.FirstOrDefault()
-                            ?.GetData<List<Dictionary<string, object?>>>();
-    // Each dict has "amount" and "currency" keys
-}
-
-// Asset collection — get CDN share links (requires withAssetShareLinks: true)
-if (product.Values.TryGetValue("packshots", out var assetValues))
-{
-    var links = assetValues.FirstOrDefault()
-        ?.GetLinkedData<Dictionary<string, AssetCollectionLinkedDataEntry>>();
-
-    foreach (var (assetCode, entry) in links ?? [])
-    foreach (var link in entry.ShareLinks ?? [])
-        Console.WriteLine($"{assetCode}: {link.Links?.Self?.Href}");
-}
+var name = product.GetString("name", locale: "en_US");
 ```
-
-`GetStringData()` covers text, textarea, identifier, date, file, image, and simpleselect attributes. For all other types use `GetData<T>()` with the appropriate type.
 
 ---
 
-### Product Models
+### Product Models & the Variant Tree
 
 ```csharp
-await foreach (var model in context.StreamProductModelsAsync())
+await foreach (var model in client.Products.Models.StreamAsync())
     Console.WriteLine($"{model.Code} — family: {model.Family}");
 
-var model = await context.GetProductModelAsync("summer_collection_2024");
+var model = await client.Products.Models["summer_2024"].GetAsync();
 
-await context.CreateOrUpdateProductModelAsync(new ProductModel
+await client.Products.Models.UpsertAsync(new ProductModel
 {
-    Code = "summer_collection_2024",
+    Code = "summer_2024",
     Family = "clothing",
     FamilyVariant = "clothing_color_size"
 });
 
-// Create (POST)
-var created = await context.CreateProductModelAsync(new ProductModel
-{
-    Code = "winter_2025",
-    Family = "clothing",
-    FamilyVariant = "clothing_color_size"
-});
+// Navigate the tree
+await foreach (var variant in client.Products.Models["summer_2024"].Variants.StreamAsync())
+    Console.WriteLine(variant.Uuid);
 
-// Delete
-await context.DeleteProductModelAsync("summer_collection_2024");
-
-// Submit for approval (requires Workflow feature)
-await context.SubmitProductModelProposalAsync("summer_collection_2024");
-
-var draft = await context.GetProductModelDraftAsync("summer_collection_2024");
+var parent = await client.Products[variantUuid].GetParentModelAsync(); // null for simple products
 ```
 
 ---
 
-### Product Media Files
+### Media Files
 
 ```csharp
-await foreach (var file in context.StreamProductMediaFilesAsync())
-    Console.WriteLine($"{file.Code} — {file.MimeType}");
+// Upload AND link to a product attribute value in one call (required by the API)
+var bytes = await File.ReadAllBytesAsync("image.jpg");
+var code = await client.Products.MediaFiles.UploadAsync(
+    bytes, "image.jpg", "image/jpeg",
+    MediaTarget.Product("shirt-001", "picture"));
 
-var fileMeta = await context.GetProductMediaFileAsync("f/f/c/f/ffcf2...125_image.jpg");
+// Download (byte[] or unbuffered stream for large files)
+var content = await client.Products.MediaFiles[code].DownloadAsync();
+await using var stream = await client.Products.MediaFiles[code].OpenReadAsync();
 
-byte[] bytes = await context.DownloadProductMediaFileAsync("f/f/c/f/ffcf2...125_image.jpg");
-File.WriteAllBytes("output.jpg", bytes);
+// Asset & reference-entity media need no link target
+var assetFileCode = await client.AssetFamilies.MediaFiles.UploadAsync(bytes, "photo.jpg", "image/jpeg");
+
+// Category media (enriched categories feature)
+var bannerCode = await client.Categories.MediaFiles.UploadAsync(
+    bytes, "banner.png", "image/png",
+    MediaTarget.Category("sale", "image_1"));
 ```
+
+Media-file codes contain `/` segments (`f/f/c/f/ffcf2...jpg` is ONE code) — pass them whole.
 
 ---
 
-### Families & Variants
+### Catalog Structure
 
 ```csharp
-await foreach (var family in context.StreamFamiliesAsync())
-    Console.WriteLine(family.Code);
-
-var family = await context.GetFamilyAsync("digital_cameras");
-
-await context.CreateOrUpdateFamilyAsync(new Family
+// Attributes, options, groups
+await client.Attributes.UpsertAsync(new AkeneoAttribute
 {
-    Code = "my_family",
-    AttributeAsLabel = "name",
-    Labels = new() { ["en_US"] = "My Family" }
+    Code = "color", Type = "pim_catalog_simpleselect", Group = "general"
+});
+await client.Attributes["color"].Options.UpsertAsync(new AttributeOption
+{
+    Code = "navy", Labels = new() { ["en_US"] = "Navy Blue" }
+});
+await client.Attributes.Groups.UpsertAsync(new AttributeGroup
+{
+    Code = "marketing", Labels = new() { ["en_US"] = "Marketing" }
 });
 
-// Create (POST)
-var createdFamily = await context.CreateFamilyAsync(new Family
+// Families and their variants
+await client.Families.UpsertAsync(new Family
 {
-    Code = "accessories",
-    AttributeAsLabel = "name"
+    Code = "clothing", AttributeAsLabel = "sku", Attributes = ["sku", "name", "color"]
+});
+await client.Families["clothing"].Variants.UpsertAsync(new FamilyVariant
+{
+    Code = "clothing_color", /* variant attribute sets */
 });
 
-await foreach (var variant in context.StreamFamilyVariantsAsync("clothing"))
-    Console.WriteLine(variant.Code);
-
-var variant = await context.GetFamilyVariantAsync("clothing", "clothing_color_size");
-
-await context.CreateOrUpdateFamilyVariantAsync("clothing", new FamilyVariant
+// Categories (need an existing parent)
+await client.Categories.UpsertAsync(new Category
 {
-    Code = "clothing_color_size",
-    Labels = new() { ["en_US"] = "Color and size" }
+    Code = "sale", Parent = "master", Labels = new() { ["en_US"] = "Sale" }
 });
 
-// Create variant (POST)
-var createdVariant = await context.CreateFamilyVariantAsync("clothing", new FamilyVariant
-{
-    Code = "clothing_size_only",
-    Labels = new() { ["en_US"] = "Size only" }
-});
-```
-
----
-
-### Attributes
-
-```csharp
-await foreach (var attr in context.StreamAttributesAsync())
-    Console.WriteLine($"{attr.Code} — {attr.Type}");
-
-// With a type filter
-var search = """{"type":[{"operator":"IN","value":["pim_catalog_simpleselect"]}]}""";
-var selectAttrs = await context.GetAttributeListFullAsync(search: search);
-
-// Include table select options (for pim_catalog_table attributes)
-var tableAttrs = await context.GetAttributeListFullAsync(withTableSelectOptions: true);
-
-var attr = await context.GetAttributeAsync("accessories_care_instructions");
-
-await context.CreateOrUpdateAttributeAsync(new AkeneoAttribute
-{
-    Code = "my_text_attr",
-    Type = "pim_catalog_text",
-    Group = "general"
-});
-
-// Create (POST)
-var created = await context.CreateAttributeAsync(new AkeneoAttribute
-{
-    Code = "launch_date",
-    Type = "pim_catalog_date",
-    Group = "marketing"
-});
-```
-
----
-
-### Attribute Options & Groups
-
-```csharp
-// Options
-await foreach (var option in context.StreamAttributeOptionsAsync("color"))
-    Console.WriteLine($"{option.Code}");
-
-var options = await context.GetAttributeOptionListFullAsync("color");
-var option  = await context.GetAttributeOptionAsync("color", "red");
-
-await context.CreateOrUpdateAttributeOptionAsync("color", new AttributeOption
-{
-    Code = "navy",
-    Labels = new() { ["en_US"] = "Navy Blue" }
-});
-
-// Create option (POST)
-var createdOption = await context.CreateAttributeOptionAsync("color", new AttributeOption
-{
-    Code = "teal",
-    Labels = new() { ["en_US"] = "Teal" }
-});
-
-// Groups
-await foreach (var group in context.StreamAttributeGroupsAsync())
-    Console.WriteLine(group.Code);
-
-await context.CreateOrUpdateAttributeGroupAsync(new AttributeGroup
-{
-    Code = "marketing",
-    Labels = new() { ["en_US"] = "Marketing" }
-});
-
-// Create group (POST)
-var createdGroup = await context.CreateAttributeGroupAsync(new AttributeGroup
-{
-    Code = "technical",
-    Labels = new() { ["en_US"] = "Technical" }
-});
-```
-
----
-
-### Categories
-
-```csharp
-await foreach (var cat in context.StreamCategoriesAsync())
-    Console.WriteLine($"{cat.Code} — parent: {cat.Parent}");
-
-// Include enriched attributes (category media, labels)
-await foreach (var cat in context.StreamCategoriesAsync(withEnrichedAttributes: true))
-    Console.WriteLine(cat.Code);
-
-var cat = await context.GetCategoryAsync("master");
-
-await context.CreateOrUpdateCategoryAsync(new Category
-{
-    Code = "sale",
-    Parent = "master",
-    Labels = new() { ["en_US"] = "Sale" }
-});
-
-// Create (POST)
-var created = await context.CreateCategoryAsync(new Category
-{
-    Code = "new_arrivals",
-    Parent = "master",
-    Labels = new() { ["en_US"] = "New Arrivals" }
-});
-
-// Upload a category media file (enriched categories; the category/attribute link is required)
-var imageBytes = await File.ReadAllBytesAsync("banner.png");
-var categoryJson = """{"code":"sale","attribute_code":"image_1","channel":null,"locale":null}""";
-var fileCode = await context.UploadCategoryMediaFileAsync(imageBytes, "banner.png", "image/png", categoryJson);
-
-byte[] bytes = await context.DownloadCategoryMediaFileAsync("c/7/3/c/c73cc4...ecf4_banner.png");
-```
-
----
-
-### Bulk operations
-
-Every batchable resource (products, product models, families, family variants, attributes,
-attribute options, attribute groups, association types, channels, categories, reference-entity
-records, assets) has a `BulkCreateOrUpdate…Async` method: one HTTP call per 100 items
-(auto-chunked), returning a per-item result — a bulk call does **not** throw for individual
-rejections, so always inspect the results.
-
-```csharp
-var results = await context.BulkCreateOrUpdateProductIdentifiersAsync(products);
-
-foreach (var item in results.Where(r => !r.Succeeded))
-    Console.WriteLine($"{item.Key}: {item.StatusCode} {item.Message}");
-```
-
----
-
-### Channels, Locales, Currencies, Measurement Families
-
-```csharp
-// Channels
-var channels = await context.GetChannelListFullAsync();
-var channel  = await context.GetChannelAsync("ecommerce");
-await context.CreateOrUpdateChannelAsync(new Channel { Code = "b2b", /* ... */ });
-
-// Create channel (POST)
-var created = await context.CreateChannelAsync(new Channel
-{
-    Code = "mobile",
-    Locales = ["en_US"],
-    Currencies = ["USD"]
-});
-
-// Locales
-var locales = await context.GetLocaleListFullAsync();
-var locale  = await context.GetLocaleAsync("en_US");
-
-// Currencies
-var currencies = await context.GetCurrencyListFullAsync();
-var currency   = await context.GetCurrencyAsync("USD");
-
-// Measurement families (no paging — returns all at once)
-var measurementFamilies = await context.GetMeasurementFamilyListAsync();
-
-// Create or update measurement families (PATCH — returns raw response JSON)
-var responseJson = await context.CreateOrUpdateMeasurementFamiliesAsync(new List<MeasurementFamily>
-{
-    new() { Code = "CUSTOM_WEIGHT", StandardUnitCode = "GRAM" }
-});
-```
-
----
-
-### Association Types
-
-```csharp
-var all   = await context.GetAssociationTypeListFullAsync();
-var assoc = await context.GetAssociationTypeAsync("x_sell");
-
-await context.CreateOrUpdateAssociationTypeAsync(new AssociationType
-{
-    Code = "bundle",
-    Labels = new() { ["en_US"] = "Bundle" }
-});
-
-// Create (POST)
-var created = await context.CreateAssociationTypeAsync(new AssociationType
-{
-    Code = "related",
-    Labels = new() { ["en_US"] = "Related" }
-});
+// Channels / locales / currencies / measurement families / association types
+var channels = await client.Channels.ListAsync();
+var locales = await client.Locales.StreamAsync().ToListAsync();
+var families = await client.MeasurementFamilies.ListAsync();
+await client.AssociationTypes.UpsertAsync(new AssociationType { Code = "bundle" });
 ```
 
 ---
@@ -682,198 +423,71 @@ var created = await context.CreateAssociationTypeAsync(new AssociationType
 ### Reference Entities
 
 ```csharp
-// Entity definitions
-var entities = await context.GetReferenceEntityListFullAsync();
-var entity   = await context.GetReferenceEntityAsync("brand");
-await context.CreateOrUpdateReferenceEntityAsync(new ReferenceEntity { Code = "brand" });
+await client.ReferenceEntities.UpsertAsync(new ReferenceEntity { Code = "brand" });
 
-// Entity attributes
-var attributes = await context.GetReferenceEntityAttributeListAsync("brand");
-var attribute  = await context.GetReferenceEntityAttributeAsync("brand", "description");
-await context.CreateOrUpdateReferenceEntityAttributeAsync("brand", new ReferenceEntityAttribute
-{
-    Code = "description",
-    Type = "text"
-});
+await client.ReferenceEntities["brand"].Attributes.UpsertAsync(
+    new ReferenceEntityAttribute { Code = "description", Type = "text" });
 
-// Attribute options
-var options = await context.GetReferenceEntityAttributeOptionListAsync("brand", "country");
-await context.CreateOrUpdateReferenceEntityAttributeOptionAsync("brand", "country",
-    new ReferenceEntityAttributeOption { Code = "se", Labels = new() { ["en_US"] = "Sweden" } });
+await client.ReferenceEntities["brand"].Records.UpsertManyAsync(records);
+var record = await client.ReferenceEntities["brand"].Records["nike"].GetAsync();
 
-// Records
-await foreach (var record in context.StreamReferenceEntityRecordsAsync("brand"))
-    Console.WriteLine(record.Code);
-
-var records = await context.GetReferenceEntityRecordListFullAsync("brand");
-var record  = await context.GetReferenceEntityRecordAsync("brand", "nike");
-await context.CreateOrUpdateReferenceEntityRecordAsync("brand", new ReferenceEntityRecord
-{
-    Code = "acme",
-    Values = new() { ["name"] = new() { new ReferenceEntityRecordValue { Data = "Acme Corp", Locale = "en_US" } } }
-});
-
-// Media files
-byte[] bytes = await context.DownloadReferenceEntityMediaFileAsync("f/f/c/f/...logo.png");
-
-// Upload a reference entity media file
-var fileBytes = await File.ReadAllBytesAsync("logo.png");
-var fileCode = await context.UploadReferenceEntityMediaFileAsync(fileBytes, "logo.png", "image/png");
+// Across ALL entities (search-index backed — eventually consistent; prefer per-entity
+// Records for read-after-write)
+await foreach (var r in client.ReferenceEntities.AllRecords.StreamAsync(referenceEntity: "brand"))
+    Console.WriteLine(r.Code);
 ```
 
 ---
 
-### Assets
+### Asset Families
 
 ```csharp
-// Asset families
-var families  = await context.GetAssetFamilyListFullAsync();
-var family    = await context.GetAssetFamilyAsync("packshots");
-await context.CreateOrUpdateAssetFamilyAsync(new AssetFamily { Code = "packshots" });
+await client.AssetFamilies.UpsertAsync(new AssetFamily { Code = "packshots" });
+await client.AssetFamilies["packshots"].Attributes.UpsertAsync(
+    new AssetAttribute { Code = "alt_text", Type = "text" });
 
-// Asset family attributes
-var attrs = await context.GetAssetAttributeListAsync("packshots");
-var attr  = await context.GetAssetAttributeAsync("packshots", "media_file");
-await context.CreateOrUpdateAssetAttributeAsync("packshots", new AssetAttribute
-{
-    Code = "alt_text",
-    Type = "text"
-});
-
-// Asset attribute options
-var options = await context.GetAssetAttributeOptionListAsync("packshots", "orientation");
-await context.CreateOrUpdateAssetAttributeOptionAsync("packshots", "orientation",
-    new AssetAttributeOption { Code = "landscape" });
-
-// Assets within a family
-await foreach (var asset in context.StreamAssetsAsync("packshots"))
+await foreach (var asset in client.AssetFamilies["packshots"].Assets.StreamAsync())
     Console.WriteLine(asset.Code);
 
-var asset = await context.GetAssetAsync("packshots", "front_view");
-await context.CreateOrUpdateAssetAsync("packshots", new Asset { Code = "front_view" });
-
-// Download asset binary
-byte[] bytes = await context.DownloadAssetMediaFileAsync("path/to/asset_file.jpg");
-
-// Upload an asset media file
-var fileBytes = await File.ReadAllBytesAsync("photo.jpg");
-var fileCode = await context.UploadAssetMediaFileAsync(fileBytes, "photo.jpg", "image/jpeg");
+await client.AssetFamilies["packshots"].Assets["front_view"].DeleteAsync();
 ```
 
 ---
 
-### Jobs
+### Feature Probes, Jobs, Workflows, Catalogs, Rules
 
 ```csharp
-// Launch export
-var result = await context.LaunchExportJobAsync("csv_product_export");
-Console.WriteLine($"Launched job execution #{result.JobExecutionId}");
+// Typed feature detection (cached per client)
+if (await client.Capabilities.HasAsync(Feature.Workflows))
+{
+    await foreach (var task in client.Workflows.Tasks.StreamAsync())
+        Console.WriteLine($"{task.Uuid} — {task.Status}");
+    await client.Workflows.Tasks[taskUuid].ApproveAsync();
+}
 
-// Dry run
-var dryRun = await context.LaunchExportJobAsync("csv_product_export", isDryRun: true);
+// Jobs
+var run = await client.Jobs.Exports("csv_product_export").LaunchAsync();
+var dry = await client.Jobs.Imports("csv_product_import").LaunchAsync(isDryRun: true);
 
-// Launch import
-var importResult = await context.LaunchImportJobAsync("csv_product_import");
+// Catalogs for Apps (app-token gated)
+var catalog = await client.Catalogs.CreateAsync(new Catalog { Name = "B2B Catalog" });
+await foreach (var p in client.Catalogs[catalog.Id!].Products.StreamAsync())
+    Console.WriteLine(p.Uuid);
+
+// Rules Engine (PUT-replace semantics; an Enabled rule mutates real data!)
+var rule = await client.Rules["set_default_name"].GetOrDefaultAsync();
 ```
 
 ---
 
-### Workflows
+### System & Raw Access
 
 ```csharp
-// Workflow definitions
-await foreach (var workflow in context.StreamWorkflowsAsync())
-    Console.WriteLine(workflow.Code);
-
-var workflow = await context.GetWorkflowAsync("product_review");
-
-// Workflow tasks (items awaiting action)
-await foreach (var task in context.StreamWorkflowTasksAsync())
-    Console.WriteLine($"{task.Uuid} — {task.Status}");
-
-// Include attribute values on tasks
-var tasks = await context.GetWorkflowTaskListFullAsync(withAttributes: true);
-
-var task = await context.GetWorkflowTaskAsync("task-uuid-here");
-
-// Step assignees
-var assignees = await context.GetWorkflowStepAssigneeListFullAsync("step-uuid-here");
-```
-
----
-
-### Catalogs
-
-```csharp
-// List catalogs
-await foreach (var catalog in context.StreamCatalogsAsync())
-    Console.WriteLine($"{catalog.Id} — {catalog.Name}");
-
-var catalog = await context.GetCatalogAsync("my-catalog-id");
-
-// Stream all product UUIDs from a catalog
-await foreach (var uuid in context.StreamCatalogProductUuidsAsync("my-catalog-id"))
-    Console.WriteLine(uuid);
-
-// Stream full product objects from a catalog
-await foreach (var product in context.StreamCatalogProductsAsync("my-catalog-id"))
-    Console.WriteLine(product.Uuid);
-
-// Single product from catalog
-var product = await context.GetCatalogProductAsync("my-catalog-id", "product-uuid");
-
-// Mapped products (returns raw JSON string — use when catalog has a product mapping configured)
-// These endpoints paginate via search_after only: pass the cursor from the response's
-// `next` link to fetch the following page (the `page` parameter is not supported).
-var mappedJson   = await context.GetCatalogMappedProductListAsync("my-catalog-id");
-var mappedModels = await context.GetCatalogMappedModelListAsync("my-catalog-id");
-var mappedVars   = await context.GetCatalogMappedVariantListAsync("my-catalog-id", "my-model-code");
-
-// Mapping schema
-var schema = await context.GetCatalogMappingSchemaAsync("my-catalog-id");
-
-// Create catalog (POST)
-var created = await context.CreateCatalogAsync(new Catalog { Name = "B2B Catalog" });
-
-// Update catalog (PATCH — returns updated catalog)
-var updated = await context.UpdateCatalogAsync("my-catalog-id", new Catalog { Name = "Renamed" });
-
-// Duplicate catalog
-var copy = await context.DuplicateCatalogAsync("my-catalog-id");
-
-// Set or delete mapping schema
-var schemaJson = """{"properties":{"uuid":{"type":"string"}}}""";
-await context.SetCatalogMappingSchemaAsync("my-catalog-id", schemaJson);
-await context.DeleteCatalogMappingSchemaAsync("my-catalog-id");
-
-// Delete catalog
-await context.DeleteCatalogAsync("my-catalog-id");
-```
-
----
-
-### Utilities
-
-```csharp
-// System information
-var info = await context.GetSystemInformationAsync();
+var info = await client.System.GetInformationAsync();
 Console.WriteLine($"Akeneo {info.Edition} {info.Version}");
 
-// API overview (available endpoints)
-var overview = await context.GetApiOverviewAsync();
-
-// User channel and locale permissions
-var channelPerms = await context.GetUserChannelsPermissionsAsync("user-uuid");
-var localePerms  = await context.GetUserLocalesPermissionsAsync("user-uuid");
-
-// Extensions (GET /ui-extensions is not paginated; returns the full list)
-var extensions = await context.GetExtensionListAsync();
-foreach (var ext in extensions)
-    Console.WriteLine(ext.Name);
-
-// Modelization suggestions
-var suggestions = await context.GetModelizationSuggestionListAsync();
-var suggestion  = await context.GetModelizationSuggestionAsync("suggestion-uuid");
+// Raw endpoint not covered by a typed call — auth + retry still apply
+var json = await client.Service.HttpGetAsync("/api/rest/v1/some-endpoint");
 ```
 
 ---
@@ -885,7 +499,7 @@ Every method accepts an optional `CancellationToken`:
 ```csharp
 using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
 
-await foreach (var product in context.StreamProductUuidsAsync(ct: cts.Token))
+await foreach (var product in client.Products.StreamAsync(ct: cts.Token))
     Console.WriteLine(product.Uuid);
 ```
 

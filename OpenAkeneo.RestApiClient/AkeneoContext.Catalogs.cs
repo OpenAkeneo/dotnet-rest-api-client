@@ -1,6 +1,4 @@
 using OpenAkeneo.RestApiClient.Models;
-using System.Runtime.CompilerServices;
-using System.Text.Json;
 
 namespace OpenAkeneo.RestApiClient
 {
@@ -26,44 +24,21 @@ namespace OpenAkeneo.RestApiClient
 
         /// <summary>Streams all catalogs, following HAL pagination automatically.</summary>
         /// <param name="ct">Cancellation token.</param>
-        public async IAsyncEnumerable<Catalog> StreamCatalogsAsync([EnumeratorCancellation] CancellationToken ct = default)
-        {
-            int page = 1;
-            while (true)
-            {
-                var partial = await GetCatalogListAsync(page, 100, ct).ConfigureAwait(false);
-                if (partial.Catalogs != null)
-                    foreach (var item in partial.Catalogs)
-                        yield return item;
-                // Terminate on the next link only (a page may legitimately be empty), matching
-                // the convention used by every other paginator since the 0.5.0 early-exit fix.
-                if (string.IsNullOrEmpty(partial.Links?.Next?.Href) || partial.Catalogs == null)
-                    yield break;
-                page++;
-            }
-        }
+        public IAsyncEnumerable<Catalog> StreamCatalogsAsync(CancellationToken ct = default)
+            => FacadePlumbing.StreamAsync<Catalog>(_service, "/api/rest/v1/catalogs", PageOnlyQuery(), PaginationStrategy.PageNumber, ct);
 
         /// <summary>Returns all catalogs as a materialised list.</summary>
         /// <param name="ct">Cancellation token.</param>
         /// <returns>A list of all <see cref="Catalog"/> objects.</returns>
-        public async Task<List<Catalog>> GetCatalogListFullAsync(CancellationToken ct = default)
-        {
-            var list = new List<Catalog>();
-            await foreach (var item in StreamCatalogsAsync(ct).ConfigureAwait(false))
-                list.Add(item);
-            return list;
-        }
+        public Task<List<Catalog>> GetCatalogListFullAsync(CancellationToken ct = default)
+            => StreamCatalogsAsync(ct).ToListAsync(ct);
 
         /// <summary>Returns a single catalog by its ID.</summary>
         /// <param name="id">The catalog UUID.</param>
         /// <param name="ct">Cancellation token.</param>
         /// <returns>The matching <see cref="Catalog"/>.</returns>
-        public async Task<Catalog> GetCatalogAsync(string id, CancellationToken ct = default)
-        {
-            var url = $"/api/rest/v1/catalogs/{Uri.EscapeDataString(id)}";
-            var responseString = await _service.HttpGetAsync(url, ct).ConfigureAwait(false);
-            return AkeneoContextHelpers.DeserializeOrThrow<Catalog>(responseString, url);
-        }
+        public Task<Catalog> GetCatalogAsync(string id, CancellationToken ct = default)
+            => Client.Catalogs[id].GetAsync(ct);
 
         /// <summary>Returns a page of product UUIDs belonging to a catalog.</summary>
         /// <param name="catalogId">The catalog UUID.</param>
@@ -105,81 +80,41 @@ namespace OpenAkeneo.RestApiClient
         /// <param name="catalogId">The catalog UUID.</param>
         /// <param name="ct">Cancellation token.</param>
         /// <returns>An async stream of product UUID strings.</returns>
-        public async IAsyncEnumerable<string> StreamCatalogProductUuidsAsync(string catalogId, [EnumeratorCancellation] CancellationToken ct = default)
-        {
-            string? cursor = null;
-            while (true)
-            {
-                var partial = await GetCatalogProductUuidListAsync(catalogId, 100, cursor, ct).ConfigureAwait(false);
-                if (partial.Uuids == null || partial.Uuids.Count == 0)
-                    yield break;
-                foreach (var uuid in partial.Uuids)
-                    yield return uuid;
-                if (string.IsNullOrEmpty(partial.Links?.Next?.Href))
-                    yield break;
-                cursor = AkeneoContextHelpers.ExtractSearchAfter(partial.Links.Next.Href);
-                if (string.IsNullOrEmpty(cursor))
-                    yield break;
-            }
-        }
+        public IAsyncEnumerable<string> StreamCatalogProductUuidsAsync(string catalogId, CancellationToken ct = default)
+            => FacadePlumbing.StreamAsync<string>(_service,
+                $"/api/rest/v1/catalogs/{Uri.EscapeDataString(catalogId)}/product-uuids",
+                new Dictionary<string, string> { ["limit"] = "100" }, PaginationStrategy.SearchAfter, ct);
 
         /// <summary>Returns all product UUIDs belonging to a catalog as a materialised list.</summary>
         /// <param name="catalogId">The catalog UUID.</param>
         /// <param name="ct">Cancellation token.</param>
         /// <returns>A list of all product UUID strings.</returns>
-        public async Task<List<string>> GetCatalogProductUuidListFullAsync(string catalogId, CancellationToken ct = default)
-        {
-            var list = new List<string>();
-            await foreach (var uuid in StreamCatalogProductUuidsAsync(catalogId, ct).ConfigureAwait(false))
-                list.Add(uuid);
-            return list;
-        }
+        public Task<List<string>> GetCatalogProductUuidListFullAsync(string catalogId, CancellationToken ct = default)
+            => StreamCatalogProductUuidsAsync(catalogId, ct).ToListAsync(ct);
 
         /// <summary>Streams all full product objects belonging to a catalog, following HAL pagination automatically.</summary>
         /// <param name="catalogId">The catalog UUID.</param>
         /// <param name="ct">Cancellation token.</param>
         /// <returns>An async stream of <see cref="ProductUuid"/> objects.</returns>
-        public async IAsyncEnumerable<ProductUuid> StreamCatalogProductsAsync(string catalogId, [EnumeratorCancellation] CancellationToken ct = default)
-        {
-            string? cursor = null;
-            while (true)
-            {
-                var partial = await GetCatalogProductListAsync(catalogId, 100, cursor, ct).ConfigureAwait(false);
-                if (partial.Products == null || partial.Products.Count == 0)
-                    yield break;
-                foreach (var product in partial.Products)
-                    yield return product;
-                if (string.IsNullOrEmpty(partial.Links?.Next?.Href))
-                    yield break;
-                cursor = AkeneoContextHelpers.ExtractSearchAfter(partial.Links.Next.Href);
-                if (string.IsNullOrEmpty(cursor))
-                    yield break;
-            }
-        }
+        public IAsyncEnumerable<ProductUuid> StreamCatalogProductsAsync(string catalogId, CancellationToken ct = default)
+            => FacadePlumbing.StreamAsync<ProductUuid>(_service,
+                $"/api/rest/v1/catalogs/{Uri.EscapeDataString(catalogId)}/products",
+                new Dictionary<string, string> { ["limit"] = "100" }, PaginationStrategy.SearchAfter, ct);
 
         /// <summary>Returns all full product objects belonging to a catalog as a materialised list.</summary>
         /// <param name="catalogId">The catalog UUID.</param>
         /// <param name="ct">Cancellation token.</param>
         /// <returns>A list of all <see cref="ProductUuid"/> objects.</returns>
-        public async Task<List<ProductUuid>> GetCatalogProductListFullAsync(string catalogId, CancellationToken ct = default)
-        {
-            var list = new List<ProductUuid>();
-            await foreach (var product in StreamCatalogProductsAsync(catalogId, ct).ConfigureAwait(false))
-                list.Add(product);
-            return list;
-        }
+        public Task<List<ProductUuid>> GetCatalogProductListFullAsync(string catalogId, CancellationToken ct = default)
+            => StreamCatalogProductsAsync(catalogId, ct).ToListAsync(ct);
 
         /// <summary>Returns a single catalog product by its UUID.</summary>
         /// <param name="catalogId">The catalog UUID.</param>
         /// <param name="uuid">The product UUID.</param>
         /// <param name="ct">Cancellation token.</param>
         /// <returns>The matching <see cref="ProductUuid"/>.</returns>
-        public async Task<ProductUuid> GetCatalogProductAsync(string catalogId, string uuid, CancellationToken ct = default)
-        {
-            var url = $"/api/rest/v1/catalogs/{Uri.EscapeDataString(catalogId)}/products/{Uri.EscapeDataString(uuid)}";
-            var responseString = await _service.HttpGetAsync(url, ct).ConfigureAwait(false);
-            return AkeneoContextHelpers.DeserializeOrThrow<ProductUuid>(responseString, url);
-        }
+        public Task<ProductUuid> GetCatalogProductAsync(string catalogId, string uuid, CancellationToken ct = default)
+            => Client.Catalogs[catalogId].Products.GetAsync(uuid, ct);
 
         /// <summary>Returns a raw JSON string of mapped products for a catalog. The schema depends on the catalog's mapping configuration.</summary>
         /// <remarks>This endpoint paginates only via <c>search_after</c>; extract the cursor from the response's <c>next</c> link.</remarks>
@@ -188,14 +123,8 @@ namespace OpenAkeneo.RestApiClient
         /// <param name="searchAfter">Cursor for keyset pagination.</param>
         /// <param name="ct">Cancellation token.</param>
         /// <returns>Raw JSON response string.</returns>
-        public async Task<string> GetCatalogMappedProductListAsync(string catalogId, int limit = 100, string? searchAfter = null, CancellationToken ct = default)
-        {
-            AkeneoContextHelpers.ValidateLimit(limit);
-            var url = $"/api/rest/v1/catalogs/{Uri.EscapeDataString(catalogId)}/mapped-products?limit={limit}";
-            if (!string.IsNullOrEmpty(searchAfter))
-                url += $"&search_after={Uri.EscapeDataString(searchAfter)}";
-            return await _service.HttpGetAsync(url, ct).ConfigureAwait(false);
-        }
+        public Task<string> GetCatalogMappedProductListAsync(string catalogId, int limit = 100, string? searchAfter = null, CancellationToken ct = default)
+            => Client.Catalogs[catalogId].Mapped.GetProductsRawAsync(limit, searchAfter, ct);
 
         /// <summary>Returns a raw JSON string of mapped product models for a catalog.</summary>
         /// <remarks>This endpoint paginates only via <c>search_after</c>; extract the cursor from the response's <c>next</c> link.</remarks>
@@ -204,14 +133,8 @@ namespace OpenAkeneo.RestApiClient
         /// <param name="searchAfter">Cursor for keyset pagination.</param>
         /// <param name="ct">Cancellation token.</param>
         /// <returns>Raw JSON response string.</returns>
-        public async Task<string> GetCatalogMappedModelListAsync(string catalogId, int limit = 100, string? searchAfter = null, CancellationToken ct = default)
-        {
-            AkeneoContextHelpers.ValidateLimit(limit);
-            var url = $"/api/rest/v1/catalogs/{Uri.EscapeDataString(catalogId)}/mapped-models?limit={limit}";
-            if (!string.IsNullOrEmpty(searchAfter))
-                url += $"&search_after={Uri.EscapeDataString(searchAfter)}";
-            return await _service.HttpGetAsync(url, ct).ConfigureAwait(false);
-        }
+        public Task<string> GetCatalogMappedModelListAsync(string catalogId, int limit = 100, string? searchAfter = null, CancellationToken ct = default)
+            => Client.Catalogs[catalogId].Mapped.GetModelsRawAsync(limit, searchAfter, ct);
 
         /// <summary>Returns a raw JSON string of mapped variants of a product model for a catalog.</summary>
         /// <remarks>This endpoint paginates only via <c>search_after</c>; extract the cursor from the response's <c>next</c> link.</remarks>
@@ -221,86 +144,57 @@ namespace OpenAkeneo.RestApiClient
         /// <param name="searchAfter">Cursor for keyset pagination.</param>
         /// <param name="ct">Cancellation token.</param>
         /// <returns>Raw JSON response string.</returns>
-        public async Task<string> GetCatalogMappedVariantListAsync(string catalogId, string modelCode, int limit = 100, string? searchAfter = null, CancellationToken ct = default)
-        {
-            AkeneoContextHelpers.ValidateLimit(limit);
-            var url = $"/api/rest/v1/catalogs/{Uri.EscapeDataString(catalogId)}/mapped-models/{Uri.EscapeDataString(modelCode)}/variants?limit={limit}";
-            if (!string.IsNullOrEmpty(searchAfter))
-                url += $"&search_after={Uri.EscapeDataString(searchAfter)}";
-            return await _service.HttpGetAsync(url, ct).ConfigureAwait(false);
-        }
+        public Task<string> GetCatalogMappedVariantListAsync(string catalogId, string modelCode, int limit = 100, string? searchAfter = null, CancellationToken ct = default)
+            => Client.Catalogs[catalogId].Mapped.GetModelVariantsRawAsync(modelCode, limit, searchAfter, ct);
 
         /// <summary>Returns the product mapping schema defined for a catalog.</summary>
         /// <param name="catalogId">The catalog UUID.</param>
         /// <param name="ct">Cancellation token.</param>
         /// <returns>The <see cref="CatalogMappingSchema"/> for the catalog.</returns>
-        public async Task<CatalogMappingSchema> GetCatalogMappingSchemaAsync(string catalogId, CancellationToken ct = default)
-        {
-            var url = $"/api/rest/v1/catalogs/{Uri.EscapeDataString(catalogId)}/mapping-schemas/product";
-            var responseString = await _service.HttpGetAsync(url, ct).ConfigureAwait(false);
-            return AkeneoContextHelpers.DeserializeOrThrow<CatalogMappingSchema>(responseString, url);
-        }
+        public Task<CatalogMappingSchema> GetCatalogMappingSchemaAsync(string catalogId, CancellationToken ct = default)
+            => Client.Catalogs[catalogId].MappingSchema.GetAsync(ct);
 
         /// <summary>Creates a new catalog and returns the created entity.</summary>
         /// <param name="catalog">The catalog to create (must include at least <c>name</c>).</param>
         /// <param name="ct">Cancellation token.</param>
         /// <returns>The created <see cref="Catalog"/>.</returns>
-        public async Task<Catalog> CreateCatalogAsync(Catalog catalog, CancellationToken ct = default)
-        {
-            var url = "/api/rest/v1/catalogs";
-            var body = JsonSerializer.Serialize(catalog);
-            var responseString = await _service.HttpPostAsync(url, body, ct).ConfigureAwait(false);
-            return AkeneoContextHelpers.DeserializeOrThrow<Catalog>(responseString, url);
-        }
+        public Task<Catalog> CreateCatalogAsync(Catalog catalog, CancellationToken ct = default)
+            => Client.Catalogs.CreateAsync(catalog, ct);
 
         /// <summary>Updates a catalog's properties (e.g. name, enabled) and returns the updated entity.</summary>
         /// <param name="catalogId">The catalog UUID.</param>
         /// <param name="catalog">The properties to update.</param>
         /// <param name="ct">Cancellation token.</param>
         /// <returns>The updated <see cref="Catalog"/>.</returns>
-        public async Task<Catalog> UpdateCatalogAsync(string catalogId, Catalog catalog, CancellationToken ct = default)
-        {
-            var url = $"/api/rest/v1/catalogs/{Uri.EscapeDataString(catalogId)}";
-            var body = JsonSerializer.Serialize(catalog);
-            return await PatchAndFetchAsync(url, body, () => GetCatalogAsync(catalogId, ct), ct).ConfigureAwait(false);
-        }
+        public Task<Catalog> UpdateCatalogAsync(string catalogId, Catalog catalog, CancellationToken ct = default)
+            => Client.Catalogs[catalogId].UpsertAsync(catalog, ct);
 
         /// <summary>Deletes a catalog.</summary>
         /// <param name="catalogId">The catalog UUID to delete.</param>
         /// <param name="ct">Cancellation token.</param>
-        public async Task DeleteCatalogAsync(string catalogId, CancellationToken ct = default)
-        {
-            await _service.HttpDeleteAsync($"/api/rest/v1/catalogs/{Uri.EscapeDataString(catalogId)}", ct).ConfigureAwait(false);
-        }
+        public Task DeleteCatalogAsync(string catalogId, CancellationToken ct = default)
+            => Client.Catalogs[catalogId].DeleteAsync(ct);
 
         /// <summary>Duplicates an existing catalog and returns the new catalog.</summary>
         /// <param name="catalogId">The UUID of the catalog to duplicate.</param>
         /// <param name="ct">Cancellation token.</param>
         /// <returns>The newly created duplicate <see cref="Catalog"/>.</returns>
-        public async Task<Catalog> DuplicateCatalogAsync(string catalogId, CancellationToken ct = default)
-        {
-            var url = $"/api/rest/v1/catalogs/{Uri.EscapeDataString(catalogId)}/duplicate";
-            var responseString = await _service.HttpPostAsync(url, string.Empty, ct).ConfigureAwait(false);
-            return AkeneoContextHelpers.DeserializeOrThrow<Catalog>(responseString, url);
-        }
+        public Task<Catalog> DuplicateCatalogAsync(string catalogId, CancellationToken ct = default)
+            => Client.Catalogs[catalogId].DuplicateAsync(ct);
 
         /// <summary>Creates or replaces the product mapping schema for a catalog.</summary>
         /// <param name="catalogId">The catalog UUID.</param>
         /// <param name="schemaJson">The mapping schema as a raw JSON string.</param>
         /// <param name="ct">Cancellation token.</param>
         /// <returns>Response body string (typically empty on success).</returns>
-        public async Task<string> SetCatalogMappingSchemaAsync(string catalogId, string schemaJson, CancellationToken ct = default)
-        {
-            return await _service.HttpPutAsync($"/api/rest/v1/catalogs/{Uri.EscapeDataString(catalogId)}/mapping-schemas/product", schemaJson, ct).ConfigureAwait(false);
-        }
+        public Task<string> SetCatalogMappingSchemaAsync(string catalogId, string schemaJson, CancellationToken ct = default)
+            => _service.HttpPutAsync($"/api/rest/v1/catalogs/{Uri.EscapeDataString(catalogId)}/mapping-schemas/product", schemaJson, ct);
 
         /// <summary>Deletes the product mapping schema for a catalog.</summary>
         /// <param name="catalogId">The catalog UUID.</param>
         /// <param name="ct">Cancellation token.</param>
-        public async Task DeleteCatalogMappingSchemaAsync(string catalogId, CancellationToken ct = default)
-        {
-            await _service.HttpDeleteAsync($"/api/rest/v1/catalogs/{Uri.EscapeDataString(catalogId)}/mapping-schemas/product", ct).ConfigureAwait(false);
-        }
+        public Task DeleteCatalogMappingSchemaAsync(string catalogId, CancellationToken ct = default)
+            => Client.Catalogs[catalogId].MappingSchema.DeleteAsync(ct);
 
         #endregion
 

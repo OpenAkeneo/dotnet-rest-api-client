@@ -1,509 +1,466 @@
 # Products — OpenAkeneo.RestApiClient
 
-Methods on `AkeneoContext` for the Products domain. All methods are async and
-accept an optional trailing `CancellationToken ct`. All throw `AkeneoApiException` on
-non-success responses. Generated from the compiled v0.9.2 surface — do not edit by hand.
+The `client.Products` resource: reach entities through handles/indexers and call the verbs on them.
+All async methods accept an optional trailing `CancellationToken ct` and throw
+`AkeneoApiException` on non-success responses. Generated from the compiled v0.10.0 surface — do not edit by hand.
 
-**Domain notes:**
-- Two product keys exist: **UUID** (`ProductUuid`, modern) and **identifier/SKU**
-  (`ProductIdentifier`, legacy). Same shape otherwise; pick one consistently.
-- Streamers use `search_after` internally (no 10k ceiling). Manual `page`/`limit` paging is
-  capped at 10 000 items by Akeneo.
-- `Enabled` is `bool?`: `null` = server default (**enabled**). See llms.txt pattern 5.
-- `CreateProductUuidAsync` with `Uuid = null` lets the server generate the UUID (resolved from
-  the 201 Location header). `CreateOrUpdate*` requires the key to be set.
-- `UploadProductMediaFileAsync` requires `productJson` or `productModelJson` (exactly one) —
-  the API rejects uploads without a link target. Returns the media-file code.
-- Drafts/proposals (`Get*DraftAsync`, `Submit*ProposalAsync`) need the Enterprise workflow
-  feature; expect 4xx on unlicensed tenants.
-- `AkeneoAttribute.Type` literals (instance-confirmed): `pim_catalog_text`, `pim_catalog_textarea`,
-  `pim_catalog_identifier`, `pim_catalog_number`, `pim_catalog_boolean`, `pim_catalog_date`,
-  `pim_catalog_simpleselect`, `pim_catalog_multiselect`, `pim_catalog_price_collection`,
-  `pim_catalog_metric`, `pim_catalog_file`, `pim_catalog_image`, `pim_catalog_asset_collection`,
-  `pim_catalog_table`, `pim_reference_data_simpleselect`, `pim_reference_data_multiselect`.
+**Resource notes:**
+- Two addresses for the same entities: **UUID** (`client.Products[uuid]`, modern, `ProductUuid`
+  payloads) and **SKU** (`client.Products.BySku("sku")`, legacy, `ProductIdentifier` payloads).
+  Pick one consistently. `UpsertAsync`/`CreateAsync`/`UpsertManyAsync` are overloaded for both.
+- `Products.Models` is the variant-tree world: models are interior nodes (distinct
+  `ProductModel` type), products are leaves. Navigate with `Models[code].Variants` /
+  `.SubModels` and `Products[uuid].GetParentModelAsync()`.
+- Live server fact: the API's `parent` product filter matches the **whole model tree**, so
+  `Models[root].Variants` yields the leaf products even when their direct parent is a
+  sub-model (two-level trees).
+- `StreamAsync` uses `search_after` internally (no 10k ceiling). `ListAsync` page-number
+  pagination is capped at 10 000 items by Akeneo.
+- `Enabled` is `bool?`: `null` = server default (**enabled**). See llms.txt pattern 7.
+- `CreateAsync(new ProductUuid())` with `Uuid = null` lets the server generate the UUID
+  (resolved from the 201 Location header). `UpsertAsync` requires the key to be set.
+- `MediaFiles.UploadAsync` requires `MediaTarget.Product(...)` or
+  `MediaTarget.ProductModel(...)` — the API rejects uploads without a link target. Returns the
+  media-file code; verify the link via `GetValue(attribute)` on the refreshed product.
+- Drafts/proposals (`GetDraftAsync`, `SubmitProposalAsync`) need the Enterprise workflow
+  feature; expect 4xx on unlicensed tenants (`Capabilities.HasAsync(Feature.Workflows)`).
 - Server-managed (returned on reads, omit from writes): `Created`, `Updated`, `QualityScores`,
   `Completenesses` on products; `AttributeType` and `LinkedData` on `ProductValue`.
 
-## `StreamProductUuidsAsync`
+## `ProductsResource`
+
+The single entry point for the product world: sellable items addressed by UUID (`this[Guid]`) or legacy SKU (`BySku`) — two addresses for the same entities — plus `Models` (the variant-tree interior nodes, a distinct type) and `MediaFiles` (product media).
+
+- `ProductModelsResource Models` — Product models and the variant tree (`Models[code].Variants` / `.SubModels`).
+- `ProductMediaFilesResource MediaFiles` — Product media files: metadata, download (bytes or stream), listing.
+- `ProductHandle this[Guid uuid]` — A handle on one product by its UUID.
+
+### `BySku`
 
 ```csharp
-IAsyncEnumerable<ProductUuid> StreamProductUuidsAsync(string? search = null, string? scope = null, string? locales = null, bool withAssetShareLinks = false, CancellationToken ct = default)
+SkuProductHandle BySku(string sku)
 ```
 
-Streams all UUID-based products, following keyset (`search_after`) pagination automatically — not subject to Akeneo's 10 000-item page-pagination limit.
+A handle on one product by its legacy SKU/identifier — the same entities as `this[Guid]`, addressed differently.
 
-- `search` — Optional JSON-encoded Akeneo search filter.
-- `scope` — Optional channel scope for attribute completeness filtering.
-- `locales` — Optional comma-separated locale codes.
-- `withAssetShareLinks` — When `true`, populates `linked_data` on asset_collection values with public CDN share link URLs.
-
-## `GetProductUuidListFullAsync`
+### `ListAsync`
 
 ```csharp
-Task<List<ProductUuid>> GetProductUuidListFullAsync(string? search = null, string? scope = null, string? locales = null, bool withAssetShareLinks = false, CancellationToken ct = default)
+Task<Page<ProductUuid>> ListAsync(ProductQuery? query = null, CancellationToken ct = default)
 ```
 
-Returns all UUID-based products as a materialised list.
+Returns one page of products; continue with `GetNextAsync`. Walking the whole listing this way is safe on catalogs of any size: at Akeneo's 10 000-item page-pagination ceiling the continuation switches to `search_after` on its own, so callers never have to pick a pagination type.
 
-- `search` — Optional JSON-encoded search filter.
-- `scope` — Optional channel scope.
-- `locales` — Optional comma-separated locale codes.
-- `withAssetShareLinks` — When `true`, populates `linked_data` on asset_collection values with public CDN share link URLs.
+- `query` — Query options; `null` for defaults.
 
-Returns: A list of all `ProductUuid` objects in the catalog.
-
-## `GetProductUuidListAsync`
+### `StreamAsync`
 
 ```csharp
-Task<ProductUuidList> GetProductUuidListAsync(Dictionary<string, string> queryParameters, CancellationToken ct = default)
+IAsyncEnumerable<ProductUuid> StreamAsync(ProductQuery? query = null, CancellationToken ct = default)
 ```
 
-Returns a UUID-based product page using an arbitrary set of pre-built query parameters.
+Streams all matching products lazily across all pages. Uses `search_after` keyset pagination — not subject to Akeneo's 10 000-item page-pagination limit.
 
-- `queryParameters` — Raw query-string key/value pairs sent to the Akeneo API.
+- `query` — Query options; `null` for defaults.
 
-Returns: A paginated `ProductUuidList` with HAL navigation links.
-
-## `GetProductUuidListAsync`
+### `SearchAsync`
 
 ```csharp
-Task<ProductUuidList> GetProductUuidListAsync(int page = 1, int limit = 100, string? search = null, string? scope = null, string? locales = null, bool withAssetShareLinks = false, CancellationToken ct = default)
+Task<Page<ProductUuid>> SearchAsync(string searchBody, CancellationToken ct = default)
 ```
 
-Returns a single page of UUID-based products.
-
-- `page` — 1-based page number.
-- `limit` — Items per page (1–100).
-- `search` — Optional JSON-encoded search filter.
-- `scope` — Optional channel scope.
-- `locales` — Optional comma-separated locale codes.
-- `withAssetShareLinks` — When `true`, populates `linked_data` on asset_collection values with public CDN share link URLs.
-
-Returns: A paginated `ProductUuidList` with HAL navigation links.
-
-## `GetProductUuidAsync`
-
-```csharp
-Task<ProductUuid> GetProductUuidAsync(string uuid, CancellationToken ct = default)
-```
-
-Returns a single product by its UUID.
-
-- `uuid` — Product UUID.
-
-Returns: The matching `ProductUuid`.
-
-## `GetProductUuidDraftAsync`
-
-```csharp
-Task<ProductUuid> GetProductUuidDraftAsync(string uuid, CancellationToken ct = default)
-```
-
-Returns the current draft of a product by its UUID (requires the Workflow feature).
-
-- `uuid` — Product UUID.
-
-Returns: The draft `ProductUuid`.
-
-## `CreateOrUpdateProductUuidAsync`
-
-```csharp
-Task<ProductUuid> CreateOrUpdateProductUuidAsync(ProductUuid product, CancellationToken ct = default)
-```
-
-Creates or updates a product via HTTP PATCH then returns the refreshed entity.
-
-- `product` — The product to create or update. `Uuid` must be set.
-
-Returns: The updated `ProductUuid` as returned by the API.
-
-## `CreateProductUuidAsync`
-
-```csharp
-Task<ProductUuid> CreateProductUuidAsync(ProductUuid product, CancellationToken ct = default)
-```
-
-Creates a new UUID-based product via HTTP POST and returns the created entity. `Uuid` may be left `null` — Akeneo then generates the UUID, which is resolved from the 201 `Location` response header.
-
-- `product` — The product to create.
-
-Returns: The created `ProductUuid`.
-
-## `DeleteProductUuidAsync`
-
-```csharp
-Task DeleteProductUuidAsync(string uuid, CancellationToken ct = default)
-```
-
-Deletes a UUID-based product.
-
-- `uuid` — The product UUID to delete.
-
-## `SubmitProductUuidProposalAsync`
-
-```csharp
-Task SubmitProductUuidProposalAsync(string uuid, CancellationToken ct = default)
-```
-
-Submits a draft of a UUID-based product for approval (requires the Workflow feature).
-
-- `uuid` — The product UUID.
-
-## `SearchProductUuidsAsync`
-
-```csharp
-Task<ProductUuidList> SearchProductUuidsAsync(string searchBody, CancellationToken ct = default)
-```
-
-Searches UUID-based products using a POST body (supports large search payloads).
+Searches products with a POST body (for filter payloads too large for a query string).
 
 - `searchBody` — JSON search payload as defined by the Akeneo API.
 
-Returns: A paginated `ProductUuidList` with HAL navigation links.
+Returns: The matching page (this endpoint does not expose typed continuation).
 
-## `StreamProductIdentifiersAsync`
-
-```csharp
-IAsyncEnumerable<ProductIdentifier> StreamProductIdentifiersAsync(string? search = null, string? scope = null, string? locales = null, bool withAssetShareLinks = false, CancellationToken ct = default)
-```
-
-Streams all identifier-based products (legacy API), following keyset (`search_after`) pagination automatically — not subject to Akeneo's 10 000-item page-pagination limit.
-
-- `search` — Optional JSON-encoded Akeneo search filter.
-- `scope` — Optional channel scope.
-- `locales` — Optional comma-separated locale codes.
-- `withAssetShareLinks` — When `true`, populates `linked_data` on asset_collection values with public CDN share link URLs.
-
-## `GetProductIdentifierListFullAsync`
+### `UpsertAsync`
 
 ```csharp
-Task<List<ProductIdentifier>> GetProductIdentifierListFullAsync(string? search = null, string? scope = null, string? locales = null, bool withAssetShareLinks = false, CancellationToken ct = default)
+Task<ProductUuid> UpsertAsync(ProductUuid product, CancellationToken ct = default)
 ```
 
-Returns all identifier-based products as a materialised list.
+Creates or updates one product (PATCH-merge), then returns the refreshed entity.
 
-- `search` — Optional JSON-encoded search filter.
-- `scope` — Optional channel scope.
-- `locales` — Optional comma-separated locale codes.
-- `withAssetShareLinks` — When `true`, populates `linked_data` on asset_collection values with public CDN share link URLs.
+- `product` — The product; `Uuid` must be set.
 
-Returns: A list of all `ProductIdentifier` objects in the catalog.
-
-## `GetProductIdentifierListAsync`
+### `UpsertAsync`
 
 ```csharp
-Task<ProductIdentifierList> GetProductIdentifierListAsync(Dictionary<string, string> queryParameters, CancellationToken ct = default)
+Task<ProductIdentifier> UpsertAsync(ProductIdentifier product, CancellationToken ct = default)
 ```
 
-Returns an identifier-based product page using an arbitrary set of pre-built query parameters.
+Creates or updates one SKU-keyed product (PATCH-merge), then returns the refreshed entity.
 
-- `queryParameters` — Raw query-string key/value pairs sent to the Akeneo API.
+- `product` — The product; `Identifier` must be set.
 
-Returns: A paginated `ProductIdentifierList` with HAL navigation links.
-
-## `GetProductIdentifierListAsync`
+### `UpsertManyAsync`
 
 ```csharp
-Task<ProductIdentifierList> GetProductIdentifierListAsync(int page = 1, int limit = 100, string? search = null, string? scope = null, string? locales = null, bool withAssetShareLinks = false, CancellationToken ct = default)
+Task<BulkResult> UpsertManyAsync(IEnumerable<ProductUuid> products, CancellationToken ct = default)
 ```
 
-Returns a single page of identifier-based products.
+Creates or updates many products in one HTTP call per 100 items. Inspect the per-item results — bulk calls do not throw for individual rejections.
 
-- `page` — 1-based page number.
-- `limit` — Items per page (1–100).
-- `search` — Optional JSON-encoded search filter.
-- `scope` — Optional channel scope.
-- `locales` — Optional comma-separated locale codes.
-- `withAssetShareLinks` — When `true`, populates `linked_data` on asset_collection values with public CDN share link URLs.
+- `products` — The products to upsert.
 
-Returns: A paginated `ProductIdentifierList` with HAL navigation links.
-
-## `GetProductIdentifierAsync`
+### `UpsertManyAsync`
 
 ```csharp
-Task<ProductIdentifier> GetProductIdentifierAsync(string identifier, CancellationToken ct = default)
+Task<BulkResult> UpsertManyAsync(IEnumerable<ProductIdentifier> products, CancellationToken ct = default)
 ```
 
-Returns a single product by its identifier (SKU).
+Creates or updates many SKU-keyed products in one HTTP call per 100 items.
 
-- `identifier` — The product identifier (SKU).
+- `products` — The products to upsert.
 
-Returns: The matching `ProductIdentifier`.
-
-## `GetProductIdentifierDraftAsync`
+### `CreateAsync`
 
 ```csharp
-Task<ProductIdentifier> GetProductIdentifierDraftAsync(string identifier, CancellationToken ct = default)
+Task<ProductUuid> CreateAsync(ProductUuid product, CancellationToken ct = default)
 ```
 
-Returns the current draft of a product by its identifier (requires the Workflow feature).
-
-- `identifier` — The product identifier (SKU).
-
-Returns: The draft `ProductIdentifier`.
-
-## `CreateOrUpdateProductIdentifierAsync`
-
-```csharp
-Task<ProductIdentifier> CreateOrUpdateProductIdentifierAsync(ProductIdentifier product, CancellationToken ct = default)
-```
-
-Creates or updates an identifier-based product via HTTP PATCH then returns the refreshed entity.
-
-- `product` — The product to create or update. `Identifier` must be set.
-
-Returns: The updated `ProductIdentifier` as returned by the API.
-
-## `CreateProductIdentifierAsync`
-
-```csharp
-Task<ProductIdentifier> CreateProductIdentifierAsync(ProductIdentifier product, CancellationToken ct = default)
-```
-
-Creates a new identifier-based product via HTTP POST and returns the created entity.
+Creates a new product via POST. Leave `Uuid``null` to let the server generate it (resolved from the 201 `Location` header).
 
 - `product` — The product to create.
 
-Returns: The created `ProductIdentifier`.
-
-## `DeleteProductIdentifierAsync`
+### `CreateAsync`
 
 ```csharp
-Task DeleteProductIdentifierAsync(string identifier, CancellationToken ct = default)
+Task<ProductIdentifier> CreateAsync(ProductIdentifier product, CancellationToken ct = default)
 ```
 
-Deletes an identifier-based product.
+Creates a new SKU-keyed product via POST (fails with 422 if it already exists).
 
-- `identifier` — The product identifier (SKU) to delete.
+- `product` — The product to create; `Identifier` must be set.
 
-## `SubmitProductIdentifierProposalAsync`
+## `ProductModelsResource`
+
+Product models — the interior nodes of the variant tree (they hold values shared by their variant products). A distinct type from products (different schema); reached via `client.Products.Models`.
+
+- `ProductModelHandle this[string code]` — A handle on one product model by its code.
+
+### `ListAsync`
 
 ```csharp
-Task SubmitProductIdentifierProposalAsync(string identifier, CancellationToken ct = default)
+Task<Page<ProductModel>> ListAsync(ProductQuery? query = null, CancellationToken ct = default)
 ```
 
-Submits a draft of an identifier-based product for approval (requires the Workflow feature).
+Returns one page of product models; continue with `GetNextAsync`. Walking the whole listing this way is safe at any size: at Akeneo's 10 000-item page-pagination ceiling the continuation switches to `search_after` on its own.
 
-- `identifier` — The product identifier (SKU).
+- `query` — Query options; `null` for defaults. (Product-only options such as `WithCompletenesses` are ignored by this endpoint.)
 
-## `StreamProductModelsAsync`
+### `StreamAsync`
 
 ```csharp
-IAsyncEnumerable<ProductModel> StreamProductModelsAsync(string? search = null, string? scope = null, string? locales = null, bool withAssetShareLinks = false, CancellationToken ct = default)
+IAsyncEnumerable<ProductModel> StreamAsync(ProductQuery? query = null, CancellationToken ct = default)
 ```
 
-Streams all product models, following keyset (`search_after`) pagination automatically — not subject to Akeneo's 10 000-item page-pagination limit.
+Streams all matching product models lazily via `search_after` keyset pagination (no 10k page ceiling).
 
-- `search` — Optional JSON-encoded Akeneo search filter.
-- `scope` — Optional channel scope.
-- `locales` — Optional comma-separated locale codes.
-- `withAssetShareLinks` — When `true`, populates `linked_data` on asset_collection values with public CDN share link URLs.
+- `query` — Query options; `null` for defaults.
 
-## `GetProductModelListFullAsync`
+### `UpsertAsync`
 
 ```csharp
-Task<List<ProductModel>> GetProductModelListFullAsync(string? search = null, string? scope = null, string? locales = null, bool withAssetShareLinks = false, CancellationToken ct = default)
+Task<ProductModel> UpsertAsync(ProductModel productModel, CancellationToken ct = default)
 ```
 
-Returns all product models as a materialised list.
+Creates or updates one product model (PATCH-merge), then returns the refreshed entity.
 
-- `search` — Optional JSON-encoded search filter.
-- `scope` — Optional channel scope.
-- `locales` — Optional comma-separated locale codes.
-- `withAssetShareLinks` — When `true`, populates `linked_data` on asset_collection values with public CDN share link URLs.
+- `productModel` — The model; `Code` must be set.
 
-Returns: A list of all `ProductModel` objects in the catalog.
-
-## `GetProductModelListAsync`
+### `UpsertManyAsync`
 
 ```csharp
-Task<ProductModelList> GetProductModelListAsync(Dictionary<string, string> queryParameters, CancellationToken ct = default)
+Task<BulkResult> UpsertManyAsync(IEnumerable<ProductModel> productModels, CancellationToken ct = default)
 ```
 
-Returns a product model page using an arbitrary set of pre-built query parameters.
+Creates or updates many product models in one HTTP call per 100 items.
 
-- `queryParameters` — Raw query-string key/value pairs sent to the Akeneo API.
+- `productModels` — The models to upsert.
 
-Returns: A paginated `ProductModelList` with HAL navigation links.
-
-## `GetProductModelListAsync`
+### `CreateAsync`
 
 ```csharp
-Task<ProductModelList> GetProductModelListAsync(int page = 1, int limit = 100, string? search = null, string? scope = null, string? locales = null, bool withAssetShareLinks = false, CancellationToken ct = default)
+Task<ProductModel> CreateAsync(ProductModel productModel, CancellationToken ct = default)
 ```
 
-Returns a single page of product models.
+Creates a new product model via POST (fails with 422 if it already exists).
 
-- `page` — 1-based page number.
-- `limit` — Items per page (1–100).
-- `search` — Optional JSON-encoded search filter.
-- `scope` — Optional channel scope.
-- `locales` — Optional comma-separated locale codes.
-- `withAssetShareLinks` — When `true`, populates `linked_data` on asset_collection values with public CDN share link URLs.
+- `productModel` — The model to create; `Code` must be set.
 
-Returns: A paginated `ProductModelList` with HAL navigation links.
+## `ProductMediaFilesResource`
 
-## `GetProductModelAsync`
+Product media files (`/media-files`): metadata, listing, downloads (streaming or buffered), and uploads. Uploads require a typed `MediaTarget` — the API links the file to a product or product-model attribute value in the same call.
+
+- `ProductMediaFileHandle this[string code]` — A handle on one media file by its code (codes contain `/` segments — pass them whole).
+
+### `UploadAsync`
 
 ```csharp
-Task<ProductModel> GetProductModelAsync(string code, CancellationToken ct = default)
+Task<string> UploadAsync(byte[] content, string fileName, string contentType, MediaTarget target, CancellationToken ct = default)
 ```
 
-Returns a single product model by its code.
-
-- `code` — The product model code.
-
-Returns: The matching `ProductModel`.
-
-## `GetProductModelDraftAsync`
-
-```csharp
-Task<ProductModel> GetProductModelDraftAsync(string code, CancellationToken ct = default)
-```
-
-Returns the current draft of a product model by its code (requires the Workflow feature).
-
-- `code` — The product model code.
-
-Returns: The draft `ProductModel`.
-
-## `CreateOrUpdateProductModelAsync`
-
-```csharp
-Task<ProductModel> CreateOrUpdateProductModelAsync(ProductModel productModel, CancellationToken ct = default)
-```
-
-Creates or updates a product model via HTTP PATCH then returns the refreshed entity.
-
-- `productModel` — The product model to create or update. `Code` must be set.
-
-Returns: The updated `ProductModel` as returned by the API.
-
-## `CreateProductModelAsync`
-
-```csharp
-Task<ProductModel> CreateProductModelAsync(ProductModel productModel, CancellationToken ct = default)
-```
-
-Creates a new product model via HTTP POST and returns the created entity.
-
-- `productModel` — The product model to create.
-
-Returns: The created `ProductModel`.
-
-## `DeleteProductModelAsync`
-
-```csharp
-Task DeleteProductModelAsync(string code, CancellationToken ct = default)
-```
-
-Deletes a product model by its code.
-
-- `code` — The product model code to delete.
-
-## `SubmitProductModelProposalAsync`
-
-```csharp
-Task SubmitProductModelProposalAsync(string code, CancellationToken ct = default)
-```
-
-Submits a draft of a product model for approval (requires the Workflow feature).
-
-- `code` — The product model code.
-
-## `StreamProductMediaFilesAsync`
-
-```csharp
-IAsyncEnumerable<ProductMediaFile> StreamProductMediaFilesAsync(CancellationToken ct = default)
-```
-
-Streams all product media files, following HAL pagination automatically.
-
-## `GetProductMediaFileListFullAsync`
-
-```csharp
-Task<List<ProductMediaFile>> GetProductMediaFileListFullAsync(CancellationToken ct = default)
-```
-
-Returns all product media files as a materialised list.
-
-Returns: A list of all `ProductMediaFile` objects.
-
-## `GetProductMediaFileListAsync`
-
-```csharp
-Task<ProductMediaFileList> GetProductMediaFileListAsync(Dictionary<string, string> queryParameters, CancellationToken ct = default)
-```
-
-Returns a product media file page using an arbitrary set of pre-built query parameters.
-
-- `queryParameters` — Raw query-string key/value pairs sent to the Akeneo API.
-
-Returns: A paginated `ProductMediaFileList` with HAL navigation links.
-
-## `GetProductMediaFileListAsync`
-
-```csharp
-Task<ProductMediaFileList> GetProductMediaFileListAsync(int page = 1, int limit = 100, bool withCount = false, CancellationToken ct = default)
-```
-
-Returns a single page of product media files.
-
-- `page` — 1-based page number.
-- `limit` — Items per page (1–100).
-- `withCount` — Include total count in API response.
-
-Returns: A paginated `ProductMediaFileList` with HAL navigation links.
-
-## `GetProductMediaFileAsync`
-
-```csharp
-Task<ProductMediaFile> GetProductMediaFileAsync(string code, CancellationToken ct = default)
-```
-
-Returns the metadata for a single product media file by its code.
-
-- `code` — The media file code (may contain path segments separated by `/`).
-
-Returns: The matching `ProductMediaFile`.
-
-## `DownloadProductMediaFileAsync`
-
-```csharp
-Task<byte[]> DownloadProductMediaFileAsync(string code, CancellationToken ct = default)
-```
-
-Downloads the binary content of a product media file.
-
-- `code` — The media file code (may contain path segments separated by `/`).
-
-Returns: Raw file bytes.
-
-## `DownloadProductMediaFileStreamAsync`
-
-```csharp
-Task<Stream> DownloadProductMediaFileStreamAsync(string code, CancellationToken ct = default)
-```
-
-Downloads a product media file as an unbuffered stream (for large files). Dispose the stream to release the HTTP response.
-
-- `code` — The media file code (may contain path segments separated by `/`).
-
-Returns: A stream over the file content.
-
-## `UploadProductMediaFileAsync`
-
-```csharp
-Task<string> UploadProductMediaFileAsync(byte[] fileBytes, string fileName, string contentType, string? productJson = null, string? productModelJson = null, CancellationToken ct = default)
-```
-
-Uploads a product media file and returns the created media-file code (resolved from the 201 response headers). Akeneo links the upload to the attribute value described by `productJson` or `productModelJson` — the API requires exactly one of the two.
-
-- `fileBytes` — Raw file bytes.
-- `fileName` — Original file name (e.g. `photo.jpg`).
-- `contentType` — MIME type (e.g. `image/jpeg`).
-- `productJson` — JSON object with the target product reference, e.g. `{"identifier":"my-sku","attribute":"picture","scope":null,"locale":null}`.
-- `productModelJson` — JSON object with the target product model reference, e.g. `{"code":"my-model","attribute":"picture","scope":null,"locale":null}`.
+Uploads a media file and links it to the attribute value described by `target` (`Product` or `ProductModel` — required by the API).
 
 Returns: The created media-file code.
+
+### `UploadAsync`
+
+```csharp
+Task<string> UploadAsync(Stream content, string fileName, string contentType, MediaTarget target, CancellationToken ct = default)
+```
+
+Uploads a media file from a stream (buffered internally so retries stay safe) and links it to `target`.
+
+Returns: The created media-file code.
+
+### `ListAsync`
+
+```csharp
+Task<Page<ProductMediaFile>> ListAsync(MediaFileQuery? query = null, CancellationToken ct = default)
+```
+
+Returns one page of media files; continue with `GetNextAsync`.
+
+- `query` — Query options; `null` for defaults.
+
+### `StreamAsync`
+
+```csharp
+IAsyncEnumerable<ProductMediaFile> StreamAsync(MediaFileQuery? query = null, CancellationToken ct = default)
+```
+
+Streams all media files lazily across all pages.
+
+- `query` — Query options; `null` for defaults.
+
+## `ProductHandle`
+
+A UUID-addressed product: get, delete, drafts/proposals, and variant-tree navigation.
+
+### `GetAsync`
+
+```csharp
+Task<ProductUuid> GetAsync(CancellationToken ct = default)
+```
+
+Fetches the product; throws `AkeneoApiException` (incl. 404).
+
+### `GetOrDefaultAsync`
+
+```csharp
+Task<ProductUuid> GetOrDefaultAsync(CancellationToken ct = default)
+```
+
+Fetches the product, or `null` when it does not exist.
+
+### `DeleteAsync`
+
+```csharp
+Task DeleteAsync(CancellationToken ct = default)
+```
+
+Deletes the product.
+
+### `GetDraftAsync`
+
+```csharp
+Task<ProductUuid> GetDraftAsync(CancellationToken ct = default)
+```
+
+Fetches the current draft (Enterprise workflow feature).
+
+### `SubmitProposalAsync`
+
+```csharp
+Task SubmitProposalAsync(CancellationToken ct = default)
+```
+
+Submits the draft for approval (Enterprise workflow feature).
+
+### `GetParentModelAsync`
+
+```csharp
+Task<ProductModel> GetParentModelAsync(CancellationToken ct = default)
+```
+
+Fetches the parent product model when this product is a variant (`Parent` set); `null` for simple products.
+
+## `SkuProductHandle`
+
+A SKU/identifier-addressed product — the same entities as `ProductHandle`, addressed by the legacy key.
+
+### `GetAsync`
+
+```csharp
+Task<ProductIdentifier> GetAsync(CancellationToken ct = default)
+```
+
+Fetches the product; throws `AkeneoApiException` (incl. 404).
+
+### `GetOrDefaultAsync`
+
+```csharp
+Task<ProductIdentifier> GetOrDefaultAsync(CancellationToken ct = default)
+```
+
+Fetches the product, or `null` when it does not exist.
+
+### `DeleteAsync`
+
+```csharp
+Task DeleteAsync(CancellationToken ct = default)
+```
+
+Deletes the product.
+
+### `GetDraftAsync`
+
+```csharp
+Task<ProductIdentifier> GetDraftAsync(CancellationToken ct = default)
+```
+
+Fetches the current draft (Enterprise workflow feature).
+
+### `SubmitProposalAsync`
+
+```csharp
+Task SubmitProposalAsync(CancellationToken ct = default)
+```
+
+Submits the draft for approval (Enterprise workflow feature).
+
+### `GetParentModelAsync`
+
+```csharp
+Task<ProductModel> GetParentModelAsync(CancellationToken ct = default)
+```
+
+Fetches the parent product model when this product is a variant; `null` for simple products.
+
+## `ProductModelHandle`
+
+A product model by code, with variant-tree navigation.
+
+- `VariantsAccessor Variants` — The variant products under this model (server-side `parent` filter). Live-observed: for a root model with sub-models the API matches across the whole tree, so this yields the leaf products even when their direct parent is a sub-model.
+- `SubModelsAccessor SubModels` — The child models whose `parent` is this model (two-level variation trees).
+
+### `GetAsync`
+
+```csharp
+Task<ProductModel> GetAsync(CancellationToken ct = default)
+```
+
+Fetches the product model; throws `AkeneoApiException` (incl. 404).
+
+### `GetOrDefaultAsync`
+
+```csharp
+Task<ProductModel> GetOrDefaultAsync(CancellationToken ct = default)
+```
+
+Fetches the product model, or `null` when it does not exist.
+
+### `DeleteAsync`
+
+```csharp
+Task DeleteAsync(CancellationToken ct = default)
+```
+
+Deletes the product model.
+
+### `GetDraftAsync`
+
+```csharp
+Task<ProductModel> GetDraftAsync(CancellationToken ct = default)
+```
+
+Fetches the current draft (Enterprise workflow feature).
+
+### `SubmitProposalAsync`
+
+```csharp
+Task SubmitProposalAsync(CancellationToken ct = default)
+```
+
+Submits the draft for approval (Enterprise workflow feature).
+
+## `ProductMediaFileHandle`
+
+One product media file: metadata and content download.
+
+### `GetAsync`
+
+```csharp
+Task<ProductMediaFile> GetAsync(CancellationToken ct = default)
+```
+
+Fetches the media file metadata; throws `AkeneoApiException` (incl. 404).
+
+### `GetOrDefaultAsync`
+
+```csharp
+Task<ProductMediaFile> GetOrDefaultAsync(CancellationToken ct = default)
+```
+
+Fetches the media file metadata, or `null` when it does not exist.
+
+### `DownloadAsync`
+
+```csharp
+Task<byte[]> DownloadAsync(CancellationToken ct = default)
+```
+
+Downloads the file content fully buffered into a byte array.
+
+### `OpenReadAsync`
+
+```csharp
+Task<Stream> OpenReadAsync(CancellationToken ct = default)
+```
+
+Opens the file content as an unbuffered stream (for large files). Dispose the stream to release the HTTP response.
+
+## `VariantsAccessor`
+
+Streams/lists the variant products of one product model. The API's `parent` filter matches the full model tree, so a root model yields all its leaf products.
+
+### `StreamAsync`
+
+```csharp
+IAsyncEnumerable<ProductUuid> StreamAsync(CancellationToken ct = default)
+```
+
+Streams all variant products of the model.
+
+### `ListAsync`
+
+```csharp
+Task<Page<ProductUuid>> ListAsync(int pageSize = 100, CancellationToken ct = default)
+```
+
+Returns one page of variant products.
+
+## `SubModelsAccessor`
+
+Streams/lists the child models of one product model (two-level variation).
+
+### `StreamAsync`
+
+```csharp
+IAsyncEnumerable<ProductModel> StreamAsync(CancellationToken ct = default)
+```
+
+Streams all child models of the model.
+
+### `ListAsync`
+
+```csharp
+Task<Page<ProductModel>> ListAsync(int pageSize = 100, CancellationToken ct = default)
+```
+
+Returns one page of child models.
 

@@ -9,8 +9,15 @@ namespace OpenAkeneo.RestApiClient.Models
 
     #region Product base (shared)
 
+    /// <summary>Anything that carries Akeneo attribute values (products and product models) — enables the shared typed-value helpers.</summary>
+    public interface IHasProductValues
+    {
+        /// <summary>Attribute values keyed by attribute code; each entry is a list of locale/scope-specific values.</summary>
+        Dictionary<string, List<ProductValue>>? Values { get; set; }
+    }
+
     /// <summary>Shared fields common to both UUID-keyed and identifier-keyed Akeneo products.</summary>
-    public abstract class ProductBase : HalItemInheritance
+    public abstract class ProductBase : HalItemInheritance, IHasProductValues
     {
 
         /// <summary>
@@ -48,18 +55,27 @@ namespace OpenAkeneo.RestApiClient.Models
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public Dictionary<string, List<ProductValue>>? Values { get; set; }
 
-        // Server-managed — omit from write payloads
-        /// <summary>Timestamp of when the product was created. Server-managed; omit from write payloads.</summary>
-        [JsonPropertyName("created")]
-        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-        [JsonConverter(typeof(AkeneoDateTimeOffsetConverter))]
+        // Server-managed — deserialized via the private *Wire shadow properties below, but never
+        // serialized back out (regardless of value) so fetch-then-save round trips can't re-send them.
+        /// <summary>Timestamp of when the product was created. Server-managed; never valid on a write payload.</summary>
+        [JsonIgnore]
         public DateTimeOffset? Created { get; set; }
 
-        /// <summary>Timestamp of the last update. Server-managed; omit from write payloads.</summary>
+        [JsonPropertyName("created")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonInclude]
+        [JsonConverter(typeof(AkeneoDateTimeOffsetConverter))]
+        private DateTimeOffset? CreatedWire { get => null; set => Created = value; }
+
+        /// <summary>Timestamp of the last update. Server-managed; never valid on a write payload.</summary>
+        [JsonIgnore]
+        public DateTimeOffset? Updated { get; set; }
+
         [JsonPropertyName("updated")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonInclude]
         [JsonConverter(typeof(AkeneoDateTimeOffsetConverter))]
-        public DateTimeOffset? Updated { get; set; }
+        private DateTimeOffset? UpdatedWire { get => null; set => Updated = value; }
 
         /// <summary>Product associations grouped by association type code.</summary>
         [JsonPropertyName("associations")]
@@ -144,7 +160,7 @@ namespace OpenAkeneo.RestApiClient.Models
     }
 
     /// <summary>An Akeneo product model, which groups variant products sharing common attribute values.</summary>
-    public class ProductModel : HalItemInheritance
+    public class ProductModel : HalItemInheritance, IHasProductValues
     {
 
         /// <summary>Unique code identifying the product model.</summary>
@@ -176,18 +192,27 @@ namespace OpenAkeneo.RestApiClient.Models
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public Dictionary<string, List<ProductValue>>? Values { get; set; }
 
-        // Server-managed — omit from write payloads
-        /// <summary>Timestamp of when the product model was created. Server-managed; omit from write payloads.</summary>
-        [JsonPropertyName("created")]
-        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-        [JsonConverter(typeof(AkeneoDateTimeOffsetConverter))]
+        // Server-managed — deserialized via the private *Wire shadow properties below, but never
+        // serialized back out (regardless of value) so fetch-then-save round trips can't re-send them.
+        /// <summary>Timestamp of when the product model was created. Server-managed; never valid on a write payload.</summary>
+        [JsonIgnore]
         public DateTimeOffset? Created { get; set; }
 
-        /// <summary>Timestamp of the last update. Server-managed; omit from write payloads.</summary>
+        [JsonPropertyName("created")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonInclude]
+        [JsonConverter(typeof(AkeneoDateTimeOffsetConverter))]
+        private DateTimeOffset? CreatedWire { get => null; set => Created = value; }
+
+        /// <summary>Timestamp of the last update. Server-managed; never valid on a write payload.</summary>
+        [JsonIgnore]
+        public DateTimeOffset? Updated { get; set; }
+
         [JsonPropertyName("updated")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonInclude]
         [JsonConverter(typeof(AkeneoDateTimeOffsetConverter))]
-        public DateTimeOffset? Updated { get; set; }
+        private DateTimeOffset? UpdatedWire { get => null; set => Updated = value; }
 
         /// <summary>Product associations grouped by association type code.</summary>
         [JsonPropertyName("associations")]

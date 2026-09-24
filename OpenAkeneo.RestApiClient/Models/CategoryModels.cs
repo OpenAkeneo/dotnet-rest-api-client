@@ -27,11 +27,17 @@ namespace OpenAkeneo.RestApiClient.Models
         [JsonPropertyName("parent")]
         public string? Parent { get; set; }
 
-        /// <summary>Timestamp of the last update. Ignored on write when null.</summary>
+        // Server-managed — deserialized via the private UpdatedWire shadow property below, but never
+        // serialized back out (regardless of value) so fetch-then-save round trips can't re-send it.
+        /// <summary>Timestamp of the last update. Server-managed; never valid on a write payload.</summary>
+        [JsonIgnore]
+        public DateTimeOffset? Updated { get; set; }
+
         [JsonPropertyName("updated")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonInclude]
         [JsonConverter(typeof(AkeneoDateTimeOffsetConverter))]
-        public DateTimeOffset? Updated { get; set; }
+        private DateTimeOffset? UpdatedWire { get => null; set => Updated = value; }
 
         /// <summary>Position of this category relative to its siblings in the tree.</summary>
         [JsonPropertyName("position")]

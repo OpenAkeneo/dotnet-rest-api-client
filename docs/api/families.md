@@ -1,184 +1,140 @@
 # Families — OpenAkeneo.RestApiClient
 
-Methods on `AkeneoContext` for the Families domain. All methods are async and
-accept an optional trailing `CancellationToken ct`. All throw `AkeneoApiException` on
-non-success responses. Generated from the compiled v0.9.2 surface — do not edit by hand.
+The `client.Families` resource: reach entities through handles/indexers and call the verbs on them.
+All async methods accept an optional trailing `CancellationToken ct` and throw
+`AkeneoApiException` on non-success responses. Generated from the compiled v0.10.0 surface — do not edit by hand.
 
-## `StreamFamiliesAsync`
+## `FamiliesResource`
 
-```csharp
-IAsyncEnumerable<Family> StreamFamiliesAsync(string? search = null, bool withCount = false, CancellationToken ct = default)
-```
+Product families and their variants (`this[code].Variants`).
 
-Streams all product families, following HAL pagination automatically.
+- `FamilyHandle this[string code]` — A handle on one family by its code.
 
-- `search` — Optional JSON-encoded search filter.
-- `withCount` — Include total item count in API response.
-
-## `GetFamilyListFullAsync`
+### `ListAsync`
 
 ```csharp
-Task<List<Family>> GetFamilyListFullAsync(string? search = null, bool withCount = false, CancellationToken ct = default)
+Task<Page<Family>> ListAsync(SearchListQuery? query = null, CancellationToken ct = default)
 ```
 
-Returns all product families as a materialised list.
+Returns one page of families; continue with `GetNextAsync`.
 
-- `search` — Optional JSON-encoded search filter.
-- `withCount` — Include total item count in API response.
-
-Returns: A list of all `Family` objects.
-
-## `GetFamilyListAsync`
+### `StreamAsync`
 
 ```csharp
-Task<FamilyList> GetFamilyListAsync(Dictionary<string, string> queryParameters, CancellationToken ct = default)
+IAsyncEnumerable<Family> StreamAsync(SearchListQuery? query = null, CancellationToken ct = default)
 ```
 
-Returns a family page using an arbitrary set of pre-built query parameters.
+Streams all matching families lazily across all pages.
 
-- `queryParameters` — Raw query-string key/value pairs sent to the Akeneo API.
-
-Returns: A paginated `FamilyList` with HAL navigation links.
-
-## `GetFamilyListAsync`
+### `UpsertAsync`
 
 ```csharp
-Task<FamilyList> GetFamilyListAsync(int page = 1, int limit = 100, string? search = null, bool withCount = false, CancellationToken ct = default)
+Task<Family> UpsertAsync(Family family, CancellationToken ct = default)
 ```
 
-Returns a single page of product families.
+Creates or updates one family (PATCH-merge), then returns the refreshed entity.
 
-- `page` — 1-based page number.
-- `limit` — Items per page (1–100).
-- `search` — Optional JSON-encoded search filter.
-- `withCount` — Include total item count in API response.
-
-Returns: A paginated `FamilyList` with HAL navigation links.
-
-## `GetFamilyAsync`
+### `UpsertManyAsync`
 
 ```csharp
-Task<Family> GetFamilyAsync(string familyCode, CancellationToken ct = default)
+Task<BulkResult> UpsertManyAsync(IEnumerable<Family> families, CancellationToken ct = default)
 ```
 
-Returns a single family by its code.
+Creates or updates many families in one HTTP call per 100 items.
 
-- `familyCode` — The family code.
-
-Returns: The matching `Family`.
-
-## `CreateOrUpdateFamilyAsync`
+### `CreateAsync`
 
 ```csharp
-Task<Family> CreateOrUpdateFamilyAsync(Family family, CancellationToken ct = default)
+Task<Family> CreateAsync(Family family, CancellationToken ct = default)
 ```
 
-Creates or updates a product family via HTTP PATCH then returns the refreshed entity.
+Creates a new family via POST (fails with 422 if it already exists).
 
-- `family` — The family to create or update. `Code` must be set.
+## `FamilyHandle`
 
-Returns: The updated `Family` as returned by the API.
+One family by code, with its variants.
 
-## `CreateFamilyAsync`
+- `FamilyVariantsAccessor Variants` — The variants (variation-axis definitions) of this family.
+
+### `GetAsync`
 
 ```csharp
-Task<Family> CreateFamilyAsync(Family family, CancellationToken ct = default)
+Task<Family> GetAsync(CancellationToken ct = default)
 ```
 
-Creates a new product family via HTTP POST and returns the created entity.
+Fetches the family; throws `AkeneoApiException` (incl. 404).
 
-- `family` — The family to create.
-
-Returns: The created `Family`.
-
-## `StreamFamilyVariantsAsync`
+### `GetOrDefaultAsync`
 
 ```csharp
-IAsyncEnumerable<FamilyVariant> StreamFamilyVariantsAsync(string familyCode, bool withCount = false, CancellationToken ct = default)
+Task<Family> GetOrDefaultAsync(CancellationToken ct = default)
 ```
 
-Streams all variants of a given product family, following HAL pagination automatically.
+Fetches the family, or `null` when it does not exist.
 
-- `familyCode` — The family code whose variants to enumerate.
-- `withCount` — Include total item count in API response.
+## `FamilyVariantsAccessor`
 
-## `GetFamilyVariantListFullAsync`
+The variants of one family.
+
+- `FamilyVariantHandle this[string code]` — A handle on one family variant by its code.
+
+### `ListAsync`
 
 ```csharp
-Task<List<FamilyVariant>> GetFamilyVariantListFullAsync(string familyCode, bool withCount = false, CancellationToken ct = default)
+Task<Page<FamilyVariant>> ListAsync(ListQuery? query = null, CancellationToken ct = default)
 ```
 
-Returns all variants of a given product family as a materialised list.
+Returns one page of variants; continue with `GetNextAsync`.
 
-- `familyCode` — The family code.
-- `withCount` — Include total item count in API response.
-
-Returns: A list of all `FamilyVariant` objects.
-
-## `GetFamilyVariantListAsync`
+### `StreamAsync`
 
 ```csharp
-Task<FamilyVariantList> GetFamilyVariantListAsync(string familyCode, Dictionary<string, string> queryParameters, CancellationToken ct = default)
+IAsyncEnumerable<FamilyVariant> StreamAsync(ListQuery? query = null, CancellationToken ct = default)
 ```
 
-Returns a family variant page using an arbitrary set of pre-built query parameters.
+Streams all variants lazily across all pages.
 
-- `familyCode` — The family code.
-- `queryParameters` — Raw query-string key/value pairs sent to the Akeneo API.
-
-Returns: A paginated `FamilyVariantList` with HAL navigation links.
-
-## `GetFamilyVariantListAsync`
+### `UpsertAsync`
 
 ```csharp
-Task<FamilyVariantList> GetFamilyVariantListAsync(string familyCode, int page = 1, int limit = 100, bool withCount = false, CancellationToken ct = default)
+Task<FamilyVariant> UpsertAsync(FamilyVariant variant, CancellationToken ct = default)
 ```
 
-Returns a single page of variants for a given family.
+Creates or updates one variant (PATCH-merge), then returns the refreshed entity.
 
-- `familyCode` — The family code.
-- `page` — 1-based page number.
-- `limit` — Items per page (1–100).
-- `withCount` — Include total item count in API response.
-
-Returns: A paginated `FamilyVariantList` with HAL navigation links.
-
-## `GetFamilyVariantAsync`
+### `UpsertManyAsync`
 
 ```csharp
-Task<FamilyVariant> GetFamilyVariantAsync(string familyCode, string code, CancellationToken ct = default)
+Task<BulkResult> UpsertManyAsync(IEnumerable<FamilyVariant> variants, CancellationToken ct = default)
 ```
 
-Returns a single family variant by its code.
+Creates or updates many variants in one HTTP call per 100 items.
 
-- `familyCode` — The family code.
-- `code` — The variant code.
-
-Returns: The matching `FamilyVariant`.
-
-## `CreateOrUpdateFamilyVariantAsync`
+### `CreateAsync`
 
 ```csharp
-Task<FamilyVariant> CreateOrUpdateFamilyVariantAsync(string familyCode, FamilyVariant variant, CancellationToken ct = default)
+Task<FamilyVariant> CreateAsync(FamilyVariant variant, CancellationToken ct = default)
 ```
 
-Creates or updates a family variant via HTTP PATCH then returns the refreshed entity.
+Creates a new variant via POST (fails with 422 if it already exists).
 
-- `familyCode` — The family code.
-- `variant` — The variant to create or update. `Code` must be set.
+## `FamilyVariantHandle`
 
-Returns: The updated `FamilyVariant` as returned by the API.
+One family variant by code.
 
-## `CreateFamilyVariantAsync`
+### `GetAsync`
 
 ```csharp
-Task<FamilyVariant> CreateFamilyVariantAsync(string familyCode, FamilyVariant variant, CancellationToken ct = default)
+Task<FamilyVariant> GetAsync(CancellationToken ct = default)
 ```
 
-Creates a new family variant via HTTP POST and returns the created entity.
+Fetches the variant; throws `AkeneoApiException` (incl. 404).
 
-- `familyCode` — The family code to create the variant under.
-- `variant` — The variant to create.
+### `GetOrDefaultAsync`
 
-Returns: The created `FamilyVariant`.
+```csharp
+Task<FamilyVariant> GetOrDefaultAsync(CancellationToken ct = default)
+```
+
+Fetches the variant, or `null` when it does not exist.
 

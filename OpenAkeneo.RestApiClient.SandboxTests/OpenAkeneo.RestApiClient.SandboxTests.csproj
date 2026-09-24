@@ -5,6 +5,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>
+    <!-- Sandbox call sites deliberately stay on the [Obsolete] flat surface: they live-prove
+         the delegation layer stays faithful (FacadeSandboxTests covers the facade surface). -->
+    <NoWarn>$(NoWarn);CS0618</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>

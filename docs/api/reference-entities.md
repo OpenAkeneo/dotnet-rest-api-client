@@ -1,12 +1,13 @@
-# Reference Entities — OpenAkeneo.RestApiClient
+# ReferenceEntities — OpenAkeneo.RestApiClient
 
-Methods on `AkeneoContext` for the Reference Entities domain. All methods are async and
-accept an optional trailing `CancellationToken ct`. All throw `AkeneoApiException` on
-non-success responses. Generated from the compiled v0.9.2 surface — do not edit by hand.
+The `client.ReferenceEntities` resource: reach entities through handles/indexers and call the verbs on them.
+All async methods accept an optional trailing `CancellationToken ct` and throw
+`AkeneoApiException` on non-success responses. Generated from the compiled v0.10.0 surface — do not edit by hand.
 
-**Domain notes:**
-- Hierarchy: reference **entity** → **attributes** → attribute **options** → **records**.
-  Nothing in this domain is deletable via the API — plan codes accordingly.
+**Resource notes:**
+- Hierarchy: reference **entity** → **attributes** → attribute **options** → **records**:
+  `client.ReferenceEntities["brand"].Records["nike"]`. Nothing in this domain is deletable via
+  the API — plan codes accordingly.
 - `ReferenceEntityAttribute.Type` literals (instance-confirmed): `text`, `text_area`, `number`,
   `yes_no`, `single_option`, `multiple_options`, `image`, `reference_entity_single_link`,
   `reference_entity_multiple_links`. `ValidationRule` literals (text types): `none`, `email`,
@@ -17,293 +18,255 @@ non-success responses. Generated from the compiled v0.9.2 surface — do not edi
 - Server-managed on `ReferenceEntityRecord`: `ReferenceEntityCode`, `Created`, `Updated` —
   omit from writes.
 - All listings paginate by `search_after` cursor only.
-- The cross-entity endpoint (`GetAllReferenceEntityRecordListAsync` /
-  `StreamAllReferenceEntityRecordsAsync`) is **search-index backed and eventually consistent**:
-  records created moments ago may take seconds to appear. The per-entity records list is
-  strongly consistent — prefer it for read-after-write.
+- `AllRecords` (records across all entities) is **search-index backed and eventually
+  consistent**: records created moments ago may take seconds to appear. The per-entity
+  `Records` accessor is strongly consistent — prefer it for read-after-write.
+- `MediaFiles.UploadAsync` needs no link target; attach the returned code to a record value.
 
-## `GetReferenceEntityListFullAsync`
+## `ReferenceEntitiesResource`
 
-```csharp
-Task<List<ReferenceEntity>> GetReferenceEntityListFullAsync(CancellationToken ct = default)
-```
+Reference entities, their attributes/options, records, and media files. All listings in this domain paginate via `search_after` cursors. Nothing here is deletable via the API.
 
-Returns all reference entities as a materialised list by following keyset pagination automatically.
+- `AllReferenceEntityRecordsResource AllRecords` — Records across ALL reference entities (native endpoint `GET /reference-entities/records`). Search-index backed and eventually consistent — prefer per-entity `Records` for read-after-write.
+- `ReferenceEntityMediaFilesResource MediaFiles` — Reference-entity media files (download; upload needs no link target).
+- `ReferenceEntityHandle this[string code]` — A handle on one reference entity by its code.
 
-Returns: A list of all `ReferenceEntity` objects.
-
-## `GetReferenceEntityListAsync`
+### `ListAsync`
 
 ```csharp
-Task<ReferenceEntityList> GetReferenceEntityListAsync(string? searchAfter = null, CancellationToken ct = default)
+Task<Page<ReferenceEntity>> ListAsync(CancellationToken ct = default)
 ```
 
-Returns a page of reference entities, optionally starting after a cursor value.
+Returns one page of reference entities; continue with `GetNextAsync`.
 
-- `searchAfter` — Cursor value for keyset pagination.
-
-Returns: A `ReferenceEntityList` with HAL navigation links.
-
-## `GetReferenceEntityListAsync`
+### `StreamAsync`
 
 ```csharp
-Task<ReferenceEntityList> GetReferenceEntityListAsync(Dictionary<string, string> queryParameters, CancellationToken ct = default)
+IAsyncEnumerable<ReferenceEntity> StreamAsync(CancellationToken ct = default)
 ```
 
-Returns a reference entity page using an arbitrary set of pre-built query parameters.
+Streams all reference entities lazily.
 
-- `queryParameters` — Raw query-string key/value pairs sent to the Akeneo API.
-
-Returns: A `ReferenceEntityList` with HAL navigation links.
-
-## `GetReferenceEntityAsync`
+### `UpsertAsync`
 
 ```csharp
-Task<ReferenceEntity> GetReferenceEntityAsync(string referenceEntityCode, CancellationToken ct = default)
+Task<ReferenceEntity> UpsertAsync(ReferenceEntity entity, CancellationToken ct = default)
 ```
 
-Returns a single reference entity by its code.
+Creates or updates one reference entity (PATCH-merge), then returns the refreshed entity.
 
-- `referenceEntityCode` — The reference entity code.
+## `AllReferenceEntityRecordsResource`
 
-Returns: The matching `ReferenceEntity`.
+Records across all reference entities (search-index backed, eventually consistent).
 
-## `CreateOrUpdateReferenceEntityAsync`
+### `ListAsync`
 
 ```csharp
-Task<ReferenceEntity> CreateOrUpdateReferenceEntityAsync(ReferenceEntity referenceEntity, CancellationToken ct = default)
+Task<Page<ReferenceEntityRecord>> ListAsync(string? referenceEntity = null, RecordQuery? query = null, CancellationToken ct = default)
 ```
 
-Creates or updates a reference entity via HTTP PATCH then returns the refreshed entity.
+Returns one page of records; continue with `GetNextAsync`.
 
-- `referenceEntity` — The reference entity to create or update. `Code` must be set.
+- `referenceEntity` — Optional reference-entity code filter.
+- `query` — Query options; `null` for defaults.
 
-Returns: The updated `ReferenceEntity` as returned by the API.
-
-## `GetReferenceEntityAttributeListAsync`
+### `StreamAsync`
 
 ```csharp
-Task<ReferenceEntityAttributeList> GetReferenceEntityAttributeListAsync(string referenceEntityCode, CancellationToken ct = default)
+IAsyncEnumerable<ReferenceEntityRecord> StreamAsync(string? referenceEntity = null, RecordQuery? query = null, CancellationToken ct = default)
 ```
 
-Returns all attributes for a given reference entity.
+Streams all matching records lazily.
 
-- `referenceEntityCode` — The reference entity code.
+- `referenceEntity` — Optional reference-entity code filter.
+- `query` — Query options; `null` for defaults.
 
-Returns: A `ReferenceEntityAttributeList`.
+## `ReferenceEntityMediaFilesResource`
 
-## `GetReferenceEntityAttributeAsync`
+Reference-entity media files.
+
+### `DownloadAsync`
 
 ```csharp
-Task<ReferenceEntityAttribute> GetReferenceEntityAttributeAsync(string referenceEntityCode, string attributeCode, CancellationToken ct = default)
+Task<byte[]> DownloadAsync(string code, CancellationToken ct = default)
 ```
 
-Returns a single attribute for a reference entity.
+Downloads a media file fully buffered into a byte array.
 
-- `referenceEntityCode` — The reference entity code.
-- `attributeCode` — The attribute code.
-
-Returns: The matching `ReferenceEntityAttribute`.
-
-## `CreateOrUpdateReferenceEntityAttributeAsync`
+### `OpenReadAsync`
 
 ```csharp
-Task<ReferenceEntityAttribute> CreateOrUpdateReferenceEntityAttributeAsync(string referenceEntityCode, ReferenceEntityAttribute attribute, CancellationToken ct = default)
+Task<Stream> OpenReadAsync(string code, CancellationToken ct = default)
 ```
 
-Creates or updates a reference entity attribute via HTTP PATCH then returns the refreshed entity.
+Opens a media file as an unbuffered stream. Dispose the stream to release the HTTP response.
 
-- `referenceEntityCode` — The reference entity code.
-- `attribute` — The attribute to create or update.
-
-Returns: The updated `ReferenceEntityAttribute` as returned by the API.
-
-## `GetReferenceEntityAttributeOptionListAsync`
+### `UploadAsync`
 
 ```csharp
-Task<ReferenceEntityAttributeOptionList> GetReferenceEntityAttributeOptionListAsync(string referenceEntityCode, string attributeCode, CancellationToken ct = default)
+Task<string> UploadAsync(byte[] content, string fileName, string contentType, CancellationToken ct = default)
 ```
 
-Returns all options for a given reference entity attribute.
+Uploads a media file and returns the created media-file code (no link target needed).
 
-- `referenceEntityCode` — The reference entity code.
-- `attributeCode` — The attribute code.
-
-Returns: A `ReferenceEntityAttributeOptionList`.
-
-## `GetReferenceEntityAttributeOptionAsync`
+### `UploadAsync`
 
 ```csharp
-Task<ReferenceEntityAttributeOption> GetReferenceEntityAttributeOptionAsync(string referenceEntityCode, string attributeCode, string optionCode, CancellationToken ct = default)
+Task<string> UploadAsync(Stream content, string fileName, string contentType, CancellationToken ct = default)
 ```
 
-Returns a single option for a reference entity attribute.
+Uploads a media file from a stream (buffered internally so retries stay safe) and returns the created code.
 
-- `referenceEntityCode` — The reference entity code.
-- `attributeCode` — The attribute code.
-- `optionCode` — The option code.
+## `ReferenceEntityHandle`
 
-Returns: The matching `ReferenceEntityAttributeOption`.
+One reference entity by code, with attributes and records.
 
-## `CreateOrUpdateReferenceEntityAttributeOptionAsync`
+- `ReferenceEntityAttributesAccessor Attributes` — The attributes of this reference entity.
+- `ReferenceEntityRecordsAccessor Records` — The records of this reference entity (strongly consistent — prefer over `AllRecords` for read-after-write).
+
+### `GetAsync`
 
 ```csharp
-Task<ReferenceEntityAttributeOption> CreateOrUpdateReferenceEntityAttributeOptionAsync(string referenceEntityCode, string attributeCode, ReferenceEntityAttributeOption option, CancellationToken ct = default)
+Task<ReferenceEntity> GetAsync(CancellationToken ct = default)
 ```
 
-Creates or updates a reference entity attribute option via HTTP PATCH then returns the refreshed entity.
+Fetches the reference entity; throws `AkeneoApiException` (incl. 404).
 
-- `referenceEntityCode` — The reference entity code.
-- `attributeCode` — The attribute code.
-- `option` — The option to create or update.
-
-Returns: The updated `ReferenceEntityAttributeOption` as returned by the API.
-
-## `StreamReferenceEntityRecordsAsync`
+### `GetOrDefaultAsync`
 
 ```csharp
-IAsyncEnumerable<ReferenceEntityRecord> StreamReferenceEntityRecordsAsync(string referenceEntityCode, string? search = null, string? channel = null, string? locales = null, string? searchAfter = null, CancellationToken ct = default)
+Task<ReferenceEntity> GetOrDefaultAsync(CancellationToken ct = default)
 ```
 
-Streams all records for a given reference entity, following keyset pagination automatically.
+Fetches the reference entity, or `null` when it does not exist.
 
-- `referenceEntityCode` — The reference entity code.
-- `search` — Optional JSON-encoded search filter.
-- `channel` — Optional channel scope.
-- `locales` — Optional comma-separated locale codes.
-- `searchAfter` — Optional cursor to resume streaming from a known position.
+## `ReferenceEntityAttributesAccessor`
 
-Returns: An async stream of `ReferenceEntityRecord` objects.
+The attributes of one reference entity.
 
-## `GetReferenceEntityRecordListFullAsync`
+- `ReferenceEntityAttributeHandle this[string code]` — A handle on one attribute by its code.
+
+### `ListAsync`
 
 ```csharp
-Task<List<ReferenceEntityRecord>> GetReferenceEntityRecordListFullAsync(string referenceEntityCode, string? search = null, string? channel = null, string? locales = null, string? searchAfter = null, CancellationToken ct = default)
+Task<ReferenceEntityAttributeList> ListAsync(CancellationToken ct = default)
 ```
 
-Returns all records for a given reference entity as a materialised list by following keyset pagination automatically.
+Returns all attributes (the endpoint is not paginated).
 
-- `referenceEntityCode` — The reference entity code.
-- `search` — Optional JSON-encoded search filter.
-- `channel` — Optional channel scope.
-- `locales` — Optional comma-separated locale codes.
-- `searchAfter` — Optional cursor to start from a known position.
-
-Returns: A list of all `ReferenceEntityRecord` objects.
-
-## `GetReferenceEntityRecordListAsync`
+### `UpsertAsync`
 
 ```csharp
-Task<ReferenceEntityRecordList> GetReferenceEntityRecordListAsync(string referenceEntityCode, Dictionary<string, string> queryParameters, CancellationToken ct = default)
+Task<ReferenceEntityAttribute> UpsertAsync(ReferenceEntityAttribute attribute, CancellationToken ct = default)
 ```
 
-Returns a reference entity record page using an arbitrary set of pre-built query parameters.
+Creates or updates one attribute (PATCH-merge), then returns the refreshed entity.
 
-- `referenceEntityCode` — The reference entity code.
-- `queryParameters` — Raw query-string key/value pairs sent to the Akeneo API.
+## `ReferenceEntityRecordsAccessor`
 
-Returns: A `ReferenceEntityRecordList` with HAL navigation links.
+The records of one reference entity.
 
-## `GetReferenceEntityRecordListAsync`
+- `ReferenceEntityRecordHandle this[string code]` — A handle on one record by its code.
+
+### `ListAsync`
 
 ```csharp
-Task<ReferenceEntityRecordList> GetReferenceEntityRecordListAsync(string referenceEntityCode, string? search = null, string? channel = null, string? locales = null, string? searchAfter = null, CancellationToken ct = default)
+Task<Page<ReferenceEntityRecord>> ListAsync(RecordQuery? query = null, CancellationToken ct = default)
 ```
 
-Returns a page of records for a given reference entity.
+Returns one page of records; continue with `GetNextAsync`.
 
-- `referenceEntityCode` — The reference entity code.
-- `search` — Optional JSON-encoded search filter.
-- `channel` — Optional channel scope.
-- `locales` — Optional comma-separated locale codes.
-- `searchAfter` — Cursor for keyset pagination.
-
-Returns: A `ReferenceEntityRecordList` with HAL navigation links.
-
-## `GetReferenceEntityRecordAsync`
+### `StreamAsync`
 
 ```csharp
-Task<ReferenceEntityRecord> GetReferenceEntityRecordAsync(string referenceEntityCode, string recordCode, CancellationToken ct = default)
+IAsyncEnumerable<ReferenceEntityRecord> StreamAsync(RecordQuery? query = null, CancellationToken ct = default)
 ```
 
-Returns a single record for a reference entity.
+Streams all matching records lazily.
 
-- `referenceEntityCode` — The reference entity code.
-- `recordCode` — The record code.
-
-Returns: The matching `ReferenceEntityRecord`.
-
-## `CreateOrUpdateReferenceEntityRecordAsync`
+### `UpsertAsync`
 
 ```csharp
-Task<ReferenceEntityRecord> CreateOrUpdateReferenceEntityRecordAsync(string referenceEntityCode, ReferenceEntityRecord record, CancellationToken ct = default)
+Task<ReferenceEntityRecord> UpsertAsync(ReferenceEntityRecord record, CancellationToken ct = default)
 ```
 
-Creates or updates a reference entity record via HTTP PATCH then returns the refreshed entity.
+Creates or updates one record (PATCH-merge), then returns the refreshed entity.
 
-- `referenceEntityCode` — The reference entity code.
-- `record` — The record to create or update. `Code` must be set.
-
-Returns: The updated `ReferenceEntityRecord` as returned by the API.
-
-## `GetAllReferenceEntityRecordListAsync`
+### `UpsertManyAsync`
 
 ```csharp
-Task<ReferenceEntityRecordList> GetAllReferenceEntityRecordListAsync(Dictionary<string, string>? queryParameters = null, CancellationToken ct = default)
+Task<BulkResult> UpsertManyAsync(IEnumerable<ReferenceEntityRecord> records, CancellationToken ct = default)
 ```
 
-Returns a page of records across all reference entities (`GET /reference-entities/records`). Supports the `reference_entity`, `search`, `channel`, `locales` and `search_after` filters via `queryParameters`.
+Creates or updates many records in one HTTP call per 100 items (JSON-array batch).
 
-- `queryParameters` — Raw query-string key/value pairs sent to the Akeneo API.
+## `ReferenceEntityAttributeHandle`
 
-Returns: A `ReferenceEntityRecordList` with HAL navigation links.
+One reference-entity attribute, with its options.
 
-## `StreamAllReferenceEntityRecordsAsync`
+- `ReferenceEntityAttributeOptionsAccessor Options` — The options of this (single/multiple-option) attribute.
+
+### `GetAsync`
 
 ```csharp
-IAsyncEnumerable<ReferenceEntityRecord> StreamAllReferenceEntityRecordsAsync(string? referenceEntity = null, string? search = null, CancellationToken ct = default)
+Task<ReferenceEntityAttribute> GetAsync(CancellationToken ct = default)
 ```
 
-Streams records across all reference entities, following keyset pagination automatically.
+Fetches the attribute; throws `AkeneoApiException` (incl. 404).
 
-- `referenceEntity` — Optional reference entity code filter.
-- `search` — Optional JSON-encoded search filter.
-
-## `DownloadReferenceEntityMediaFileAsync`
+### `GetOrDefaultAsync`
 
 ```csharp
-Task<byte[]> DownloadReferenceEntityMediaFileAsync(string mediaFileCode, CancellationToken ct = default)
+Task<ReferenceEntityAttribute> GetOrDefaultAsync(CancellationToken ct = default)
 ```
 
-Downloads the binary content of a reference entity media file.
+Fetches the attribute, or `null` when it does not exist.
 
-- `mediaFileCode` — The media file code as returned by the record attribute value.
+## `ReferenceEntityRecordHandle`
 
-Returns: Raw file bytes.
+One reference-entity record by code.
 
-## `DownloadReferenceEntityMediaFileStreamAsync`
+### `GetAsync`
 
 ```csharp
-Task<Stream> DownloadReferenceEntityMediaFileStreamAsync(string mediaFileCode, CancellationToken ct = default)
+Task<ReferenceEntityRecord> GetAsync(CancellationToken ct = default)
 ```
 
-Downloads a reference entity media file as an unbuffered stream (for large files). Dispose the stream to release the HTTP response.
+Fetches the record; throws `AkeneoApiException` (incl. 404).
 
-- `mediaFileCode` — The media file code (may contain path segments separated by `/`).
-
-Returns: A stream over the file content.
-
-## `UploadReferenceEntityMediaFileAsync`
+### `GetOrDefaultAsync`
 
 ```csharp
-Task<string> UploadReferenceEntityMediaFileAsync(byte[] fileBytes, string fileName, string contentType, CancellationToken ct = default)
+Task<ReferenceEntityRecord> GetOrDefaultAsync(CancellationToken ct = default)
 ```
 
-Uploads a reference entity media file and returns the created file code (resolved from the 201 response headers).
+Fetches the record, or `null` when it does not exist.
 
-- `fileBytes` — Raw file bytes.
-- `fileName` — Original file name (e.g. `portrait.jpg`).
-- `contentType` — MIME type (e.g. `image/jpeg`).
+## `ReferenceEntityAttributeOptionsAccessor`
 
-Returns: The created media-file code.
+The options of one reference-entity attribute.
+
+### `ListAsync`
+
+```csharp
+Task<ReferenceEntityAttributeOptionList> ListAsync(CancellationToken ct = default)
+```
+
+Returns all options (the endpoint is not paginated).
+
+### `GetAsync`
+
+```csharp
+Task<ReferenceEntityAttributeOption> GetAsync(string code, CancellationToken ct = default)
+```
+
+Fetches one option by code; throws `AkeneoApiException` (incl. 404).
+
+### `UpsertAsync`
+
+```csharp
+Task<ReferenceEntityAttributeOption> UpsertAsync(ReferenceEntityAttributeOption option, CancellationToken ct = default)
+```
+
+Creates or updates one option (PATCH-merge), then returns the refreshed entity.
 

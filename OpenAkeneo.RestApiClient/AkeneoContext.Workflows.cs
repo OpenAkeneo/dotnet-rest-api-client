@@ -1,6 +1,4 @@
 using OpenAkeneo.RestApiClient.Models;
-using System.Runtime.CompilerServices;
-using System.Text.Json;
 
 namespace OpenAkeneo.RestApiClient
 {
@@ -16,47 +14,24 @@ namespace OpenAkeneo.RestApiClient
         /// </summary>
         /// <param name="ct">Cancellation token. Pass a <see cref="CancellationTokenSource"/> with a timeout
         /// to guard against endpoints that hang instead of returning an error.</param>
-        public async IAsyncEnumerable<Workflow> StreamWorkflowsAsync([EnumeratorCancellation] CancellationToken ct = default)
-        {
-            for (int page = 1; ; page++)
-            {
-                var partial = await GetWorkflowListAsync(page, 100, ct).ConfigureAwait(false);
-                if (partial.Workflows != null)
-                    foreach (var item in partial.Workflows)
-                        yield return item;
-
-                if (string.IsNullOrEmpty(partial.Links?.Next?.Href) || partial.Workflows == null)
-                    yield break;
-            }
-        }
+        public IAsyncEnumerable<Workflow> StreamWorkflowsAsync(CancellationToken ct = default)
+            => FacadePlumbing.StreamAsync<Workflow>(_service, "/api/rest/v1/workflows", PageOnlyQuery(), PaginationStrategy.PageNumber, ct);
 
         /// <summary>Returns all workflows as a materialised list.</summary>
         /// <param name="ct">Cancellation token.</param>
         /// <returns>A list of all <see cref="Workflow"/> objects.</returns>
-        public async Task<List<Workflow>> GetWorkflowListFullAsync(CancellationToken ct = default)
-        {
-            var list = new List<Workflow>();
-            await foreach (var item in StreamWorkflowsAsync(ct).ConfigureAwait(false))
-                list.Add(item);
-            return list;
-        }
+        public Task<List<Workflow>> GetWorkflowListFullAsync(CancellationToken ct = default)
+            => StreamWorkflowsAsync(ct).ToListAsync(ct);
 
         /// <summary>Returns a single page of workflows.</summary>
         /// <param name="page">1-based page number.</param>
         /// <param name="limit">Items per page (1–100).</param>
         /// <param name="ct">Cancellation token.</param>
         /// <returns>A paginated <see cref="WorkflowList"/> with HAL navigation links.</returns>
-        public async Task<WorkflowList> GetWorkflowListAsync(int page = 1, int limit = 100, CancellationToken ct = default)
+        public Task<WorkflowList> GetWorkflowListAsync(int page = 1, int limit = 100, CancellationToken ct = default)
         {
             AkeneoContextHelpers.ValidatePagination(page, limit);
-
-            var queryParameters = new Dictionary<string, string>
-            {
-                ["page"] = page.ToString(),
-                ["limit"] = limit.ToString()
-            };
-
-            return await GetWorkflowListAsync(queryParameters, ct).ConfigureAwait(false);
+            return GetWorkflowListAsync(PageOnlyQuery(page, limit), ct);
         }
 
         /// <summary>Returns a workflow page using an arbitrary set of pre-built query parameters.</summary>
@@ -65,6 +40,8 @@ namespace OpenAkeneo.RestApiClient
         /// <returns>A paginated <see cref="WorkflowList"/> with HAL navigation links.</returns>
         public async Task<WorkflowList> GetWorkflowListAsync(Dictionary<string, string> queryParameters, CancellationToken ct = default)
         {
+            AkeneoContextHelpers.ValidateRawQueryPagination(queryParameters);
+
             var url = $"/api/rest/v1/workflows";
             url += AkeneoContextHelpers.BuildQueryString(queryParameters);
 
@@ -78,14 +55,8 @@ namespace OpenAkeneo.RestApiClient
         /// <param name="uuid">The workflow UUID.</param>
         /// <param name="ct">Cancellation token.</param>
         /// <returns>The matching <see cref="Workflow"/>.</returns>
-        public async Task<Workflow> GetWorkflowAsync(string uuid, CancellationToken ct = default)
-        {
-            var url = $"/api/rest/v1/workflows/{Uri.EscapeDataString(uuid)}";
-
-            var responseString = await _service.HttpGetAsync(url, ct).ConfigureAwait(false);
-
-            return AkeneoContextHelpers.DeserializeOrThrow<Workflow>(responseString, url);
-        }
+        public Task<Workflow> GetWorkflowAsync(string uuid, CancellationToken ct = default)
+            => Client.Workflows[uuid].GetAsync(ct);
 
         #endregion
 
@@ -95,31 +66,17 @@ namespace OpenAkeneo.RestApiClient
         /// <summary>Streams all assignees for a given workflow step, following HAL pagination automatically.</summary>
         /// <param name="stepUuid">The workflow step UUID.</param>
         /// <param name="ct">Cancellation token.</param>
-        public async IAsyncEnumerable<WorkflowStepAssignee> StreamWorkflowStepAssigneesAsync(string stepUuid, [EnumeratorCancellation] CancellationToken ct = default)
-        {
-            for (int page = 1; ; page++)
-            {
-                var partial = await GetWorkflowStepAssigneeListAsync(stepUuid, page, 100, ct).ConfigureAwait(false);
-                if (partial.Assignees != null)
-                    foreach (var item in partial.Assignees)
-                        yield return item;
-
-                if (string.IsNullOrEmpty(partial.Links?.Next?.Href) || partial.Assignees == null)
-                    yield break;
-            }
-        }
+        public IAsyncEnumerable<WorkflowStepAssignee> StreamWorkflowStepAssigneesAsync(string stepUuid, CancellationToken ct = default)
+            => FacadePlumbing.StreamAsync<WorkflowStepAssignee>(_service,
+                $"/api/rest/v1/workflows/steps/{Uri.EscapeDataString(stepUuid)}/assignees",
+                PageOnlyQuery(), PaginationStrategy.PageNumber, ct);
 
         /// <summary>Returns all assignees for a workflow step as a materialised list.</summary>
         /// <param name="stepUuid">The workflow step UUID.</param>
         /// <param name="ct">Cancellation token.</param>
         /// <returns>A list of all <see cref="WorkflowStepAssignee"/> objects.</returns>
-        public async Task<List<WorkflowStepAssignee>> GetWorkflowStepAssigneeListFullAsync(string stepUuid, CancellationToken ct = default)
-        {
-            var list = new List<WorkflowStepAssignee>();
-            await foreach (var item in StreamWorkflowStepAssigneesAsync(stepUuid, ct).ConfigureAwait(false))
-                list.Add(item);
-            return list;
-        }
+        public Task<List<WorkflowStepAssignee>> GetWorkflowStepAssigneeListFullAsync(string stepUuid, CancellationToken ct = default)
+            => StreamWorkflowStepAssigneesAsync(stepUuid, ct).ToListAsync(ct);
 
         /// <summary>Returns a single page of assignees for a workflow step.</summary>
         /// <param name="stepUuid">The workflow step UUID.</param>
@@ -127,17 +84,10 @@ namespace OpenAkeneo.RestApiClient
         /// <param name="limit">Items per page (1–100).</param>
         /// <param name="ct">Cancellation token.</param>
         /// <returns>A paginated <see cref="WorkflowStepAssigneeList"/> with HAL navigation links.</returns>
-        public async Task<WorkflowStepAssigneeList> GetWorkflowStepAssigneeListAsync(string stepUuid, int page = 1, int limit = 100, CancellationToken ct = default)
+        public Task<WorkflowStepAssigneeList> GetWorkflowStepAssigneeListAsync(string stepUuid, int page = 1, int limit = 100, CancellationToken ct = default)
         {
             AkeneoContextHelpers.ValidatePagination(page, limit);
-
-            var queryParameters = new Dictionary<string, string>
-            {
-                ["page"] = page.ToString(),
-                ["limit"] = limit.ToString()
-            };
-
-            return await GetWorkflowStepAssigneeListAsync(stepUuid, queryParameters, ct).ConfigureAwait(false);
+            return GetWorkflowStepAssigneeListAsync(stepUuid, PageOnlyQuery(page, limit), ct);
         }
 
         /// <summary>Returns a workflow step assignee page using an arbitrary set of pre-built query parameters.</summary>
@@ -147,6 +97,8 @@ namespace OpenAkeneo.RestApiClient
         /// <returns>A paginated <see cref="WorkflowStepAssigneeList"/> with HAL navigation links.</returns>
         public async Task<WorkflowStepAssigneeList> GetWorkflowStepAssigneeListAsync(string stepUuid, Dictionary<string, string> queryParameters, CancellationToken ct = default)
         {
+            AkeneoContextHelpers.ValidateRawQueryPagination(queryParameters);
+
             var url = $"/api/rest/v1/workflows/steps/{Uri.EscapeDataString(stepUuid)}/assignees";
             url += AkeneoContextHelpers.BuildQueryString(queryParameters);
 
@@ -165,32 +117,17 @@ namespace OpenAkeneo.RestApiClient
         /// <param name="search">Optional JSON-encoded search filter.</param>
         /// <param name="withAttributes">When <c>true</c>, includes attribute values in the response.</param>
         /// <param name="ct">Cancellation token.</param>
-        public async IAsyncEnumerable<WorkflowTask> StreamWorkflowTasksAsync(string? search = null, bool withAttributes = false, [EnumeratorCancellation] CancellationToken ct = default)
-        {
-            for (int page = 1; ; page++)
-            {
-                var partial = await GetWorkflowTaskListAsync(page, 100, search, withAttributes, ct).ConfigureAwait(false);
-                if (partial.Tasks != null)
-                    foreach (var item in partial.Tasks)
-                        yield return item;
-
-                if (string.IsNullOrEmpty(partial.Links?.Next?.Href) || partial.Tasks == null)
-                    yield break;
-            }
-        }
+        public IAsyncEnumerable<WorkflowTask> StreamWorkflowTasksAsync(string? search = null, bool withAttributes = false, CancellationToken ct = default)
+            => FacadePlumbing.StreamAsync<WorkflowTask>(_service, "/api/rest/v1/workflows/tasks",
+                WorkflowTaskQueryParams(search, withAttributes), PaginationStrategy.PageNumber, ct);
 
         /// <summary>Returns all workflow tasks as a materialised list.</summary>
         /// <param name="search">Optional JSON-encoded search filter.</param>
         /// <param name="withAttributes">When <c>true</c>, includes attribute values in the response.</param>
         /// <param name="ct">Cancellation token.</param>
         /// <returns>A list of all <see cref="WorkflowTask"/> objects.</returns>
-        public async Task<List<WorkflowTask>> GetWorkflowTaskListFullAsync(string? search = null, bool withAttributes = false, CancellationToken ct = default)
-        {
-            var list = new List<WorkflowTask>();
-            await foreach (var item in StreamWorkflowTasksAsync(search, withAttributes, ct).ConfigureAwait(false))
-                list.Add(item);
-            return list;
-        }
+        public Task<List<WorkflowTask>> GetWorkflowTaskListFullAsync(string? search = null, bool withAttributes = false, CancellationToken ct = default)
+            => StreamWorkflowTasksAsync(search, withAttributes, ct).ToListAsync(ct);
 
         /// <summary>Returns a single page of workflow tasks.</summary>
         /// <param name="page">1-based page number.</param>
@@ -199,22 +136,10 @@ namespace OpenAkeneo.RestApiClient
         /// <param name="withAttributes">When <c>true</c>, includes attribute values in the response.</param>
         /// <param name="ct">Cancellation token.</param>
         /// <returns>A paginated <see cref="WorkflowTaskList"/> with HAL navigation links.</returns>
-        public async Task<WorkflowTaskList> GetWorkflowTaskListAsync(int page = 1, int limit = 100, string? search = null, bool withAttributes = false, CancellationToken ct = default)
+        public Task<WorkflowTaskList> GetWorkflowTaskListAsync(int page = 1, int limit = 100, string? search = null, bool withAttributes = false, CancellationToken ct = default)
         {
             AkeneoContextHelpers.ValidatePagination(page, limit);
-
-            var queryParameters = new Dictionary<string, string>
-            {
-                ["page"] = page.ToString(),
-                ["limit"] = limit.ToString()
-            };
-
-            if (!string.IsNullOrEmpty(search))
-                queryParameters["search"] = search;
-
-            queryParameters["with_attributes"] = withAttributes ? "true" : "false";
-
-            return await GetWorkflowTaskListAsync(queryParameters, ct).ConfigureAwait(false);
+            return GetWorkflowTaskListAsync(WorkflowTaskQueryParams(search, withAttributes, page, limit), ct);
         }
 
         /// <summary>Returns a workflow task page using an arbitrary set of pre-built query parameters.</summary>
@@ -223,6 +148,8 @@ namespace OpenAkeneo.RestApiClient
         /// <returns>A paginated <see cref="WorkflowTaskList"/> with HAL navigation links.</returns>
         public async Task<WorkflowTaskList> GetWorkflowTaskListAsync(Dictionary<string, string> queryParameters, CancellationToken ct = default)
         {
+            AkeneoContextHelpers.ValidateRawQueryPagination(queryParameters);
+
             var url = $"/api/rest/v1/workflows/tasks";
             url += AkeneoContextHelpers.BuildQueryString(queryParameters);
 
@@ -236,14 +163,8 @@ namespace OpenAkeneo.RestApiClient
         /// <param name="uuid">The workflow task UUID.</param>
         /// <param name="ct">Cancellation token.</param>
         /// <returns>The matching <see cref="WorkflowTask"/>.</returns>
-        public async Task<WorkflowTask> GetWorkflowTaskAsync(string uuid, CancellationToken ct = default)
-        {
-            var url = $"/api/rest/v1/workflows/tasks/{Uri.EscapeDataString(uuid)}";
-
-            var responseString = await _service.HttpGetAsync(url, ct).ConfigureAwait(false);
-
-            return AkeneoContextHelpers.DeserializeOrThrow<WorkflowTask>(responseString, url);
-        }
+        public Task<WorkflowTask> GetWorkflowTaskAsync(string uuid, CancellationToken ct = default)
+            => Client.Workflows.Tasks[uuid].GetAsync(ct);
 
         /// <summary>
         /// Starts workflow executions for products and/or product models (max 100 per call;
@@ -253,33 +174,20 @@ namespace OpenAkeneo.RestApiClient
         /// <param name="requests">The executions to start.</param>
         /// <param name="ct">Cancellation token.</param>
         /// <returns>The raw JSON response bodies (one per chunk; 201 on full success, 207 on partial).</returns>
-        public async Task<List<string>> StartWorkflowExecutionsAsync(IEnumerable<WorkflowExecutionRequest> requests, CancellationToken ct = default)
-        {
-            const string url = "/api/rest/v1/workflows/executions";
-            var responses = new List<string>();
-            foreach (var chunk in requests.Chunk(100))
-            {
-                var body = JsonSerializer.Serialize(chunk);
-                responses.Add(await _service.HttpPostAsync(url, body, ct).ConfigureAwait(false));
-            }
-            return responses;
-        }
+        public Task<List<string>> StartWorkflowExecutionsAsync(IEnumerable<WorkflowExecutionRequest> requests, CancellationToken ct = default)
+            => Client.Workflows.StartExecutionsAsync(requests, ct);
 
         /// <summary>Marks an enrichment task as completed.</summary>
         /// <param name="taskUuid">The workflow task UUID.</param>
         /// <param name="ct">Cancellation token.</param>
-        public async Task CompleteWorkflowTaskAsync(string taskUuid, CancellationToken ct = default)
-        {
-            await PatchWorkflowTaskAsync(taskUuid, """{"status":"completed"}""", ct).ConfigureAwait(false);
-        }
+        public Task CompleteWorkflowTaskAsync(string taskUuid, CancellationToken ct = default)
+            => Client.Workflows.Tasks[taskUuid].CompleteAsync(ct);
 
         /// <summary>Approves a review task.</summary>
         /// <param name="taskUuid">The workflow task UUID.</param>
         /// <param name="ct">Cancellation token.</param>
-        public async Task ApproveWorkflowTaskAsync(string taskUuid, CancellationToken ct = default)
-        {
-            await PatchWorkflowTaskAsync(taskUuid, """{"status":"approved"}""", ct).ConfigureAwait(false);
-        }
+        public Task ApproveWorkflowTaskAsync(string taskUuid, CancellationToken ct = default)
+            => Client.Workflows.Tasks[taskUuid].ApproveAsync(ct);
 
         /// <summary>Rejects a review task, sending it back to an earlier workflow step.</summary>
         /// <param name="taskUuid">The workflow task UUID.</param>
@@ -287,22 +195,16 @@ namespace OpenAkeneo.RestApiClient
         /// <param name="rejectedAttributesJson">Optional JSON object detailing the rejected attributes
         /// (per-attribute comment/locale/scope — see the Akeneo API reference for the shape).</param>
         /// <param name="ct">Cancellation token.</param>
-        public async Task RejectWorkflowTaskAsync(string taskUuid, string sendBackToStepUuid, string? rejectedAttributesJson = null, CancellationToken ct = default)
-        {
-            var body = new Dictionary<string, object>
-            {
-                ["status"] = "rejected",
-                ["send_back_to_step_uuid"] = sendBackToStepUuid
-            };
-            if (!string.IsNullOrEmpty(rejectedAttributesJson))
-                body["rejected_attributes"] = JsonSerializer.Deserialize<JsonElement>(rejectedAttributesJson);
+        public Task RejectWorkflowTaskAsync(string taskUuid, string sendBackToStepUuid, string? rejectedAttributesJson = null, CancellationToken ct = default)
+            => Client.Workflows.Tasks[taskUuid].RejectAsync(sendBackToStepUuid, rejectedAttributesJson, ct);
 
-            await PatchWorkflowTaskAsync(taskUuid, JsonSerializer.Serialize(body), ct).ConfigureAwait(false);
-        }
-
-        private async Task PatchWorkflowTaskAsync(string taskUuid, string body, CancellationToken ct)
+        private static Dictionary<string, string> WorkflowTaskQueryParams(string? search, bool withAttributes, int page = 1, int limit = 100)
         {
-            await _service.HttpPatchAsync($"/api/rest/v1/workflows/tasks/{Uri.EscapeDataString(taskUuid)}", body, ct).ConfigureAwait(false);
+            var query = PageOnlyQuery(page, limit);
+            if (!string.IsNullOrEmpty(search))
+                query["search"] = search;
+            query["with_attributes"] = withAttributes ? "true" : "false";
+            return query;
         }
 
         #endregion

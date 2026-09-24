@@ -262,18 +262,27 @@ namespace OpenAkeneo.RestApiClient.Models
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public Dictionary<string, List<AssetValue>>? Values { get; set; }
 
-        // Server-managed — omit from write payloads
-        /// <summary>Timestamp of when the asset was created. Server-managed; omit from write payloads.</summary>
-        [JsonPropertyName("created")]
-        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-        [JsonConverter(typeof(AkeneoDateTimeOffsetConverter))]
+        // Server-managed — deserialized via the private *Wire shadow properties below, but never
+        // serialized back out (regardless of value) so fetch-then-save round trips can't re-send them.
+        /// <summary>Timestamp of when the asset was created. Server-managed; never valid on a write payload.</summary>
+        [JsonIgnore]
         public DateTimeOffset? Created { get; set; }
 
-        /// <summary>Timestamp of the last update. Server-managed; omit from write payloads.</summary>
+        [JsonPropertyName("created")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonInclude]
+        [JsonConverter(typeof(AkeneoDateTimeOffsetConverter))]
+        private DateTimeOffset? CreatedWire { get => null; set => Created = value; }
+
+        /// <summary>Timestamp of the last update. Server-managed; never valid on a write payload.</summary>
+        [JsonIgnore]
+        public DateTimeOffset? Updated { get; set; }
+
         [JsonPropertyName("updated")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        [JsonInclude]
         [JsonConverter(typeof(AkeneoDateTimeOffsetConverter))]
-        public DateTimeOffset? Updated { get; set; }
+        private DateTimeOffset? UpdatedWire { get => null; set => Updated = value; }
 
         /// <summary>Catch-all for extra JSON properties not mapped to a named member.</summary>
         [JsonExtensionData]
